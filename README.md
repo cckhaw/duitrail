@@ -17,6 +17,9 @@ Deploys are done by GitHub Actions only (`.github/workflows/deploy.yml`); Vercel
 
 If you protect the project with Vercel Authentication, the iPhone cannot reach the API on that URL. Use the production domain.
 
+## Design and screens
+Orange theme (#ff7a1a, #ff9e00, #ffce00, #111827 ink, #00bcd4 accent) with Apple-style navigation: frosted top bar, bottom tab bar on phones, large titles, 44px touch targets, light and dark mode. Layouts are fluid from 320px (folded phone cover screens) through unfolded foldables and tablets to wide desktops. Screenshots of every size are in `docs/screenshots/` (sample data). The landing page says plainly that Duitrail is iPhone only (iOS Shortcuts and Automation).
+
 ## Rename
 Change `APP_NAME` in `lib/config.ts` (and the title of this file).
 

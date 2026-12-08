@@ -24,7 +24,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ c
   const link = (p: number) => `/app/transactions?page=${p}${sp.category ? `&category=${cat ?? 'none'}` : ''}`;
 
   return (<>
-    <div className="top" style={{ padding: 0 }}><h1>Transactions</h1><a href="/api/export">Download CSV</a></div>
+    <div className="head"><h1>Transactions</h1><a href="/api/export">Download CSV</a></div>
     <section className="panel"><h2>Add by hand</h2><AddForm categories={categories} today={today()} /></section>
     <section className="panel scroll">
       {sp.category && <p><Link href="/app/transactions">Show all categories</Link></p>}
