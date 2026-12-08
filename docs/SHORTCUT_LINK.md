@@ -22,3 +22,13 @@ Two automations, each with one action, **Run Shortcut: Duitrail**:
 - **Message** contains `was made fr yr`, run immediately.
 
 Pass the notification or message through as the shortcut's input. For Touch 'n Go on iOS 27, if plain input arrives without the body text, use the manual JSON setup in `docs/IOS_SETUP.md`.
+
+## One shortcut per payment channel (optional)
+The Connect page shows one **Add** button per channel when both `SHORTCUT_URL_TNG` and `SHORTCUT_URL_UOB` are set.
+If either is missing it falls back to the single `SHORTCUT_URL`.
+
+Build each from the working Duitrail shortcut (long-press > Duplicate), keeping the Text action and its import question:
+- **Duitrail Touch 'n Go**: Request Body JSON fields `source` (Text) = `tng`, `body` (Text) = Shortcut Input, and `title` (Text) = Shortcut Input > Title if the variable offers it.
+- **Duitrail UOB**: Request Body JSON fields `source` (Text) = `uob`, `body` (Text) = Shortcut Input.
+
+Share each with **Copy iCloud Link**, then set the two env vars in Vercel (Production) and deploy.

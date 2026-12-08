@@ -20,17 +20,27 @@ export default async function Page() {
     <li>Open its options. Method <b>POST</b>. Header <code>Authorization</code> with value <code>Bearer your-key</code>.</li>
   </>);
 
-  const shortcut = process.env.SHORTCUT_URL?.startsWith('https://www.icloud.com/shortcuts/') ? process.env.SHORTCUT_URL : '';
+  const icloud = (v?: string) => (v?.startsWith('https://www.icloud.com/shortcuts/') ? v : '');
+  const tngLink = icloud(process.env.SHORTCUT_URL_TNG);
+  const uobLink = icloud(process.env.SHORTCUT_URL_UOB);
+  const allLink = icloud(process.env.SHORTCUT_URL);
+  // One shortcut per payment channel when both are published, else the single shared one.
+  const links: { name: string; href: string; run: string }[] = tngLink && uobLink
+    ? [{ name: "Touch 'n Go", href: tngLink, run: "Duitrail Touch 'n Go" }, { name: 'UOB', href: uobLink, run: 'Duitrail UOB' }]
+    : allLink ? [{ name: 'Duitrail', href: allLink, run: 'Duitrail' }] : [];
+  const shortcut = links.length > 0;
 
   return (<>
     <h1>Connect your iPhone</h1>
     <section className="panel"><h2>Quick setup</h2>
       <ol>
         <li><b>Create a key</b> below and tap Copy.</li>
-        <li><b>Add the Duitrail shortcut.</b> {shortcut
-          ? <>Open this page on your iPhone, tap the button, and paste your key when it asks. <div className="actions" style={{ marginTop: 10 }}><a className="btn" href={shortcut}>Add to Shortcuts</a></div></>
+        <li><b>Add the shortcut{links.length > 1 ? 's' : ''}.</b> {shortcut
+          ? <>Open this page on your iPhone, tap {links.length > 1 ? 'each button' : 'the button'}, and paste your key when it asks. <div className="actions" style={{ marginTop: 10 }}>{links.map((l) => <a key={l.name} className="btn" href={l.href}>{links.length > 1 ? `Add ${l.name}` : 'Add to Shortcuts'}</a>)}</div></>
           : <>The one-tap shortcut is coming soon. For now, use the manual steps further down.</>}</li>
-        {shortcut && <li><b>Create two automations</b>, one for Touch &apos;n Go notifications and one for UOB texts. Each only needs <b>Run Shortcut</b> set to Duitrail, with the notification or message as input.</li>}
+        {shortcut && <li><b>Create the automations.</b> {links.length > 1
+          ? <>Touch &apos;n Go: <b>When I receive a notification from</b> TNG eWallet, then <b>Run Shortcut</b> {links[0].run}. UOB: <b>Message</b> contains <code>was made fr yr</code>, then <b>Run Shortcut</b> {links[1].run}. Set both to run immediately.</>
+          : <>One for Touch &apos;n Go notifications and one for UOB texts. Each only needs <b>Run Shortcut</b> set to {links[0].run}, with the notification or message as input.</>}</li>}
       </ol>
       {shortcut && <p className="muted" style={{ marginBottom: 0 }}>Apple does not let a link create automations, so the last step is always done in the Shortcuts app.</p>}
     </section>
