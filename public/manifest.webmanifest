@@ -1,0 +1,14 @@
+{
+  "name": "Duitrail",
+  "short_name": "Duitrail",
+  "description": "Your spending, written down for you. Made for iPhone.",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#fff7ef",
+  "theme_color": "#ff7a1a",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
