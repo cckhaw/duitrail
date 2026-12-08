@@ -1,0 +1,89 @@
+name: Deploy to production
+
+# Production only. Runs when code is merged (pushed) to main, or by hand.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+      SITE_URL: https://duitrail.khaw.cc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Test
+        run: |
+          npm ci
+          npm test
+
+      - name: Build and deploy to production
+        id: deploy
+        run: |
+          npm i -g vercel@latest
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed $url"
+
+      - name: Wait until the deployment is Ready and live
+        id: live
+        run: |
+          set -euo pipefail
+          host=$(echo "${{ steps.deploy.outputs.url }}" | sed -E 's#^https?://##')
+          api() { curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" "$@"; }
+          for i in $(seq 1 60); do
+            d=$(api "https://api.vercel.com/v13/deployments/$host?teamId=$VERCEL_TEAM_ID")
+            state=$(echo "$d" | jq -r .readyState)
+            echo "state=$state"
+            [ "$state" = READY ] && break
+            if [ "$state" = ERROR ] || [ "$state" = CANCELED ]; then exit 1; fi
+            sleep 10
+          done
+          [ "$state" = READY ]
+          echo "id=$(echo "$d" | jq -r .id)" >> "$GITHUB_OUTPUT"
+          # The production domain must answer before anything old is removed.
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/") && [ "$code" = 200 ] && exit 0
+            echo "site returned $code, retrying"; sleep 6
+          done
+          echo "::error::$SITE_URL did not return 200"; exit 1
+
+      - name: Delete all previous deployments (keep only the latest)
+        run: |
+          set -euo pipefail
+          keep="${{ steps.live.outputs.id }}"
+          api() { curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" "$@"; }
+          until=""
+          ids=""
+          while :; do
+            page=$(api "https://api.vercel.com/v6/deployments?projectId=$VERCEL_PROJECT_ID&teamId=$VERCEL_TEAM_ID&limit=100${until:+&until=$until}")
+            ids="$ids $(echo "$page" | jq -r '.deployments[].uid')"
+            until=$(echo "$page" | jq -r '.pagination.next // empty')
+            [ -n "$until" ] || break
+          done
+          for id in $ids; do
+            [ "$id" = "$keep" ] && continue
+            echo "Deleting $id"
+            api -X DELETE "https://api.vercel.com/v13/deployments/$id?teamId=$VERCEL_TEAM_ID" >/dev/null
+          done
+          echo "Kept $keep"
