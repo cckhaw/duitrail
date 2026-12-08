@@ -45,7 +45,7 @@ a{color:var(--accent-text)}
 .bar{position:sticky;top:0;z-index:20;background:var(--glass);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent);padding-top:var(--safe-t)}
 .top{display:flex;gap:12px 20px;align-items:center;justify-content:space-between;padding:12px 0}
 .brand{display:inline-flex;align-items:center;gap:10px;font:800 1.3rem var(--font);letter-spacing:-.04em;color:var(--text);text-decoration:none}
-.brand::before{content:"";width:28px;height:28px;border-radius:8px;background:var(--grad);box-shadow:inset 0 -3px 6px rgba(0,0,0,.12)}
+.brand::before{content:"";width:30px;height:30px;border-radius:8px;background:url(/icon.svg) center/cover no-repeat;box-shadow:0 1px 3px rgba(17,24,39,.25)}
 .nav{display:flex;gap:4px 18px;align-items:center;flex-wrap:wrap}
 .nav a:not(.btn){color:var(--text);text-decoration:none;font-weight:500;font-size:.95rem}
 .nav a:not(.btn):hover{color:var(--accent-text)}
@@ -98,7 +98,9 @@ footer{padding:30px 0 calc(44px + var(--safe-b));font-size:.88rem;color:var(--mu
 .dev{--p:.6px;--vw:393;--bz:11;--r:66;--vh:852;position:relative;flex:none;margin:0;width:calc((var(--vw) + 2*var(--bz)) * var(--p));padding:calc(var(--bz) * var(--p));border-radius:calc(var(--r) * var(--p));background:linear-gradient(145deg,#2b3038,#0b0d11);box-shadow:0 0 0 1.5px #4a5160,0 30px 60px -24px rgba(17,24,39,.55),0 8px 18px -8px rgba(17,24,39,.35)}
 .dev img{display:block;width:100%;height:auto;border-radius:calc((var(--r) - var(--bz)) * var(--p));background:var(--surface)}
 .dev::after{content:"";position:absolute;top:calc(11 * var(--p));left:50%;width:calc(126 * var(--p));height:calc(37 * var(--p));transform:translateX(-50%);border-radius:99px;background:#000}
-.dev figcaption{position:absolute;left:0;right:0;top:100%;text-align:center;font-size:.85rem;color:var(--muted);margin-top:14px}
+.dev{margin-bottom:46px}
+.dev figcaption{position:absolute;left:0;right:0;top:100%;text-align:center;font-size:.85rem;line-height:1.3;color:var(--muted);margin-top:12px}
+.stage .dev{margin-bottom:0}
 
 /* folding demo: the screen width, corner radius and image cross-fade all run on one timeline */
 .foldx{--bz:13;--vw:429;--r:50;transition:--vw .9s cubic-bezier(.65,0,.35,1),--r .9s cubic-bezier(.65,0,.35,1)}
@@ -111,10 +113,10 @@ footer{padding:30px 0 calc(44px + var(--safe-b));font-size:.88rem;color:var(--mu
 .foldx .screen .b{opacity:1;z-index:1}
 .foldx .screen .a{opacity:1;z-index:2;transition:opacity .25s ease 0s}
 .foldx.is-open .screen .a{opacity:0;transition:opacity .25s ease .55s;pointer-events:none}
-.pair{--p:min(.7px,calc((100vw - 2*var(--gutter) - 20px) / 957));display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:clamp(28px,5vw,64px);margin-top:40px;padding-bottom:12px}
+.pair{--p:min(.7px,calc((100vw - 2*var(--gutter) - 20px) / 957));display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:clamp(24px,5vw,64px);margin-top:40px;padding-bottom:12px}
 @media (min-width:700px){.pair{--p:min(.7px,calc((min(100vw - 2*var(--gutter),1160px) - 64px) / 1372))}}
 .pair .dev{--p:inherit}
-.foldwrap{display:grid;justify-items:center;gap:52px;width:calc(957 * var(--p))}
+.foldwrap{display:grid;justify-items:center;gap:10px;width:calc(957 * var(--p))}
 .foldctl{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 
 /* ---------- forms ---------- */
@@ -152,8 +154,11 @@ input[type=checkbox]{display:inline-block;width:20px;min-height:20px;height:20px
 .col[aria-current] i{background:linear-gradient(180deg,var(--cyan),#0097a7);opacity:1}
 .col span{position:absolute;bottom:calc(var(--h) + 6px);display:none;background:var(--ink);color:#fff;padding:3px 9px;border-radius:8px;font-size:.8rem;z-index:2;white-space:nowrap}
 .col:hover span,.col:focus-visible span{display:block}
-.axis{display:flex;gap:clamp(2px,1vw,8px);font-size:.75rem;color:var(--muted);margin-top:8px}
-.axis span{flex:1;text-align:center;overflow:hidden;white-space:nowrap}
+.axis{display:flex;gap:clamp(2px,1vw,8px);font-size:.75rem;color:var(--muted);margin-top:8px;overflow:hidden}
+.axis span{flex:1;min-width:0;text-align:center;overflow:hidden;white-space:nowrap}
+/* many buckets (days, weeks): label only every third one */
+.axis[data-dense] span{visibility:hidden}
+.axis[data-dense] span:nth-child(3n+1){visibility:visible;overflow:visible}
 .bars{display:grid;gap:14px;list-style:none;margin:0;padding:0}
 .bars li div{display:flex;justify-content:space-between;gap:10px;font-size:.95rem}
 .bars a{color:var(--text);font-weight:500}
@@ -194,7 +199,9 @@ pre{padding:14px;white-space:pre-wrap}
   .tabbar a{flex-direction:column;gap:2px;font-size:.68rem;padding:6px 4px;border-radius:12px;flex:1;min-width:0;text-align:center;background:none!important}
   .tabbar a[aria-current]{color:var(--accent-text)}
   .portal main{padding-bottom:calc(96px + var(--safe-b))}
-  .axis span:nth-child(even){visibility:hidden}.axis span{overflow:visible}
+  .axis span:nth-child(even){visibility:hidden}.axis span:nth-child(odd){overflow:visible}
+  .axis[data-dense] span{visibility:hidden;overflow:hidden}
+  .axis[data-dense] span:nth-child(5n+1){visibility:visible;overflow:visible}
   .txns thead{display:none}
   .txns tr{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--line);padding:8px 0}
   .txns td{border:0;padding:4px 0}

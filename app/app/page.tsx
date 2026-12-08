@@ -42,7 +42,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
             <span>{rm(s.cents)}</span><i style={{ height: h }} />
           </Link>); })}
       </div>
-      <div className="axis" aria-hidden="true">{r.series.map((s) => <span key={s.bucket}>{label(period, s.bucket, true)}</span>)}</div>
+      <div className="axis" data-dense={r.series.length > 14 ? 'y' : undefined} aria-hidden="true">{r.series.map((s) => <span key={s.bucket}>{label(period, s.bucket, true)}</span>)}</div>
       <details><summary>Show as a table</summary><table><tbody>{r.series.map((s) => <tr key={s.bucket}><td>{label(period, s.bucket, true)}</td><td className="num">{rm(s.cents)}</td></tr>)}</tbody></table></details>
     </section>
 
