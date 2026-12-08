@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { APP_NAME } from '@/lib/config';
+import FoldDemo from '@/components/FoldDemo';
 
 const faq = [
   ['Does it work on Android?', `No. ${APP_NAME} is built for iPhone only. It relies on the iOS Shortcuts app and its Automation feature to forward your payment alerts. There is no Android version.`],
@@ -85,12 +86,16 @@ export default function Home() {
 
     <section className="band wrap">
       <p className="eyebrow">On every screen</p>
-      <h2>Look at it on your iPhone, iPhone Fold, iPad or Mac.</h2>
-      <p className="muted">The site adapts from a folded cover screen to a wide desktop. On iPhone it has a tab bar at the bottom, like the apps you already use.</p>
-      <div className="showcase">
-        <div className="dev-wrap"><figure className="dev" style={{ margin: 0 }}><img src="/screens/iphone-categories.jpg" width="786" height="1704" alt="Duitrail categories and budgets on an iPhone" loading="lazy" /><figcaption>iPhone</figcaption></figure></div>
-        <div className="dev-wrap"><figure className="dev fold" style={{ margin: 0 }}><img src="/screens/fold-overview.jpg" width="1488" height="2000" alt="Duitrail overview on an unfolded iPhone Fold" loading="lazy" /><figcaption>iPhone Fold, unfolded</figcaption></figure></div>
+      <h2>Made for your iPhone, folded or unfolded.</h2>
+      <p className="muted">The site adapts from a folded cover screen to a wide desktop. On iPhone it has a tab bar at the bottom, like the apps you already use. The devices below are drawn to the same scale.</p>
+      <div className="scale" role="group" aria-label="Duitrail on an iPhone and a foldable iPhone, drawn to scale">
+        <figure className="dev"><img src="/screens/iphone-categories.jpg" width="786" height="1704" alt="Duitrail categories and budgets on an iPhone" loading="lazy" /><figcaption>iPhone</figcaption></figure>
+        <figure className="dev cover"><img src="/screens/cover-overview.jpg" width="858" height="1394" alt="Duitrail overview on the folded cover screen of a foldable iPhone" loading="lazy" /><figcaption>Foldable iPhone, folded</figcaption></figure>
+        <figure className="dev open"><img src="/screens/open-overview.jpg" width="1858" height="1394" alt="Duitrail overview on the unfolded inner screen of a foldable iPhone" loading="lazy" /><figcaption>Foldable iPhone, unfolded</figcaption></figure>
       </div>
+      <p className="hint">Swipe to see all three</p>
+      <h3 style={{ textAlign: 'center', marginTop: 24 }}>Fold it, unfold it</h3>
+      <FoldDemo />
     </section>
 
     <section className="band dark">
