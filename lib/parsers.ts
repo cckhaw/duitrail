@@ -50,6 +50,16 @@ const uob: Parser = {
   },
 };
 
+/** A shortcut may send title and body as one block of text, which repeats the merchant name. */
+export function tidyMerchant(raw: string) {
+  const name = clean(raw).replace(/^Payment To:\s*/i, '');
+  const w = name.split(' ');
+  for (let k = 1; k <= w.length / 2; k++) {
+    if (w.length % k === 0 && w.every((x, i) => x.toLowerCase() === w[i % k].toLowerCase())) return w.slice(0, k).join(' ');
+  }
+  return name;
+}
+
 const tng: Parser = {
   id: 'tng', label: "Touch 'n Go eWallet",
   detect: (m) => /^(tng|touch)/i.test(m.source ?? '') || /TNG eWallet/i.test(m.body)
@@ -64,7 +74,7 @@ const tng: Parser = {
     const reference = body.match(/Reference No\.?\s*:?\s*([A-Z0-9]{6,})/i)?.[1];
     const method = /duitnow/i.test(`${title} ${body}`) ? 'DuitNow' : 'eWallet';
     const txn = (kind: Kind, amount: string, merchant: string): Parsed =>
-      ({ type: 'txn', source: 'tng', method, kind, amountCents: toCents(amount), merchant: clean(merchant), reference });
+      ({ type: 'txn', source: 'tng', method, kind, amountCents: toCents(amount), merchant: tidyMerchant(merchant), reference });
     let x: RegExpMatchArray | null;
 
     // "KLCCPM-CONVEX KUALA LUMPUR: RM18.00 has been deducted from your TNG eWallet."
