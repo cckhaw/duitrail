@@ -98,26 +98,23 @@ footer{padding:30px 0 calc(44px + var(--safe-b));font-size:.88rem;color:var(--mu
 .dev{--p:.6px;--vw:393;--bz:11;--r:66;--vh:852;position:relative;flex:none;margin:0;width:calc((var(--vw) + 2*var(--bz)) * var(--p));padding:calc(var(--bz) * var(--p));border-radius:calc(var(--r) * var(--p));background:linear-gradient(145deg,#2b3038,#0b0d11);box-shadow:0 0 0 1.5px #4a5160,0 30px 60px -24px rgba(17,24,39,.55),0 8px 18px -8px rgba(17,24,39,.35)}
 .dev img{display:block;width:100%;height:auto;border-radius:calc((var(--r) - var(--bz)) * var(--p));background:var(--surface)}
 .dev::after{content:"";position:absolute;top:calc(11 * var(--p));left:50%;width:calc(126 * var(--p));height:calc(37 * var(--p));transform:translateX(-50%);border-radius:99px;background:#000}
-.dev.cover{--vw:429;--bz:12;--r:58;--vh:697}.dev.cover::after{top:calc(16 * var(--p));width:calc(24 * var(--p));height:calc(24 * var(--p))}
-.dev.open{--vw:929;--bz:14;--r:44;--vh:697}.dev.open::after{display:none}
 .dev figcaption{position:absolute;left:0;right:0;top:100%;text-align:center;font-size:.85rem;color:var(--muted);margin-top:14px}
-.scale{--p:clamp(.42px,calc((min(100vw - 2*var(--gutter),1160px) - 72px) / 1825),.62px);display:flex;gap:28px;align-items:flex-end;overflow-x:auto;scroll-snap-type:x proximity;padding:12px 6px 56px;margin-top:34px;-webkit-overflow-scrolling:touch}
-.scale>.dev{--p:inherit;scroll-snap-align:center}
-.scale>:first-child{margin-left:auto}.scale>:last-child{margin-right:auto}
-.hint{display:none;text-align:center;font-size:.85rem;color:var(--muted);margin:-34px 0 0}
 
 /* folding demo: the screen width, corner radius and image cross-fade all run on one timeline */
-.foldx{--p:min(.7px,calc((100vw - 2*var(--gutter) - 20px) / 957));--bz:13;--vw:429;--r:50;transition:--vw .9s cubic-bezier(.65,0,.35,1),--r .9s cubic-bezier(.65,0,.35,1)}
+.foldx{--bz:13;--vw:429;--r:50;transition:--vw .9s cubic-bezier(.65,0,.35,1),--r .9s cubic-bezier(.65,0,.35,1)}
 .foldx.is-open{--vw:929;--r:42}
 .foldx::after{display:none}
+.foldx figcaption{white-space:nowrap}
 .foldx .screen{position:relative;overflow:hidden;width:calc(var(--vw) * var(--p));height:calc(697 * var(--p));border-radius:calc((var(--r) - var(--bz)) * var(--p));background:var(--surface)}
 .foldx .screen img{position:absolute;left:0;top:0;height:100%;max-width:none;object-fit:fill;border-radius:0}
 .foldx .screen .a{width:calc(429 * var(--p))}.foldx .screen .b{width:calc(929 * var(--p))}
 .foldx .screen .b{opacity:1;z-index:1}
 .foldx .screen .a{opacity:1;z-index:2;transition:opacity .25s ease 0s}
 .foldx.is-open .screen .a{opacity:0;transition:opacity .25s ease .55s;pointer-events:none}
-.foldwrap{display:grid;justify-items:center;gap:22px;margin-top:40px}
-.foldwrap .stagebox{min-height:calc(697 * min(.7px,calc((100vw - 2*var(--gutter) - 20px) / 957)) + 40px);display:grid;place-items:center;width:100%}
+.pair{--p:min(.7px,calc((100vw - 2*var(--gutter) - 20px) / 957));display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:clamp(28px,5vw,64px);margin-top:40px;padding-bottom:12px}
+@media (min-width:700px){.pair{--p:min(.7px,calc((min(100vw - 2*var(--gutter),1160px) - 64px) / 1372))}}
+.pair .dev{--p:inherit}
+.foldwrap{display:grid;justify-items:center;gap:52px;width:calc(957 * var(--p))}
 .foldctl{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 
 /* ---------- forms ---------- */
@@ -207,7 +204,6 @@ pre{padding:14px;white-space:pre-wrap}
   .stackrows td{display:block;border:0;padding:3px 0}
   td select,td input{max-width:100%}
   .stage .dev:nth-child(2){display:none}
-  .hint{display:block}
   .only{padding:14px}
   .actions .btn{flex:1 1 100%}
 }

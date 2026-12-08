@@ -21,12 +21,13 @@ export default function FoldDemo() {
 
   return (
     <div className="foldwrap">
-      <div className="stagebox">
-        <figure className={`dev foldx${open ? ' is-open' : ''}`} aria-label={open ? 'Foldable iPhone, unfolded' : 'Foldable iPhone, folded'}>
+      <div>
+        <figure className={`dev foldx${open ? ' is-open' : ''}`}>
           <div className="screen">
             <img className="a" src="/screens/cover-overview.jpg" width="858" height="1394" alt="Duitrail overview on the folded cover screen" loading="lazy" />
             <img className="b" src="/screens/open-overview.jpg" width="1858" height="1394" alt="Duitrail overview on the unfolded inner screen" loading="lazy" />
           </div>
+          <figcaption>{open ? 'Foldable iPhone, unfolded' : 'Foldable iPhone, folded'}</figcaption>
         </figure>
       </div>
       <div className="foldctl">
