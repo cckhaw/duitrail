@@ -1,1 +1,40 @@
-# duitrail
+# Duitrail (working name)
+
+Spending tracker fed by iPhone notification and SMS automations. Next.js + Postgres.
+
+## Run on your computer
+    npm install
+    npm test
+    npm run dev          # http://localhost:3000, embedded database in .data/
+
+## Deploy to Vercel
+Deploys are done by GitHub Actions only (`.github/workflows/deploy.yml`); Vercel's own Git builds are switched off in `vercel.json`, so there are no preview deployments.
+- Merging to `main` runs tests, builds and deploys to **production** (https://duitrail.khaw.cc), waits until it is live, then deletes every older deployment.
+- Pull requests only run tests (`ci.yml`).
+- GitHub `production` environment secrets: `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID`, `VERCEL_TOKEN`.
+- Vercel project env: `DATABASE_URL` (Neon, set by the Marketplace integration) and `SIGNUP_CODE` (a long random phrase; sign-up stays closed without it). Tables are created on first request.
+- Sign up, open **Connect phone**, create a key, set up the automations.
+
+If you protect the project with Vercel Authentication, the iPhone cannot reach the API on that URL. Use the production domain.
+
+## Rename
+Change `APP_NAME` in `lib/config.ts` (and the title of this file).
+
+## API
+`POST /api/v1/ingest` with header `Authorization: Bearer <your key>`.
+The key identifies the user, so everyone shares one URL and has their own credential.
+
+    { "source": "tng", "title": "Payment", "body": "You have paid RM0.90 for ..." }
+    { "source": "uob", "body": "RM0 UOB: DuitNow QR was made ..." }
+    { "source": "boost", "amount": "12.50", "merchant": "..." }
+
+Reply: `{ "ok": true, "status": "saved|points|duplicate|ignored|unrecognised", "message": "..." }`
+
+## Add a bank or wallet
+Add a `Parser` to `PARSERS` in `lib/parsers.ts` and a test with real sample messages in `tests/`.
+
+## Known limits
+- If the phone is offline when an alert arrives, that send is lost. Add it by hand, or paste it under Connect phone > Try a message.
+- Two identical payments with no reference number within two minutes are treated as one.
+- No password reset or account deletion screen yet.
+- The same purchase reported by two sources (for example a bank alert and a wallet alert) is counted twice. Mark one as a transfer.

@@ -1,0 +1,115 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { endSession, requireUser, startSession } from './auth.ts';
+import { addManual, checkLogin, createApiKey, createUser, ingest, updateTransaction } from './core.ts';
+import { toCents, type Kind } from './parsers.ts';
+import { TZ_OFFSET } from './config.ts';
+import { q } from './db.ts';
+
+export type State = { error?: string; ok?: string; key?: string };
+const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
+const KINDS: Kind[] = ['spend', 'transfer', 'income', 'refund'];
+const kindOf = (v: string): Kind => (KINDS.includes(v as Kind) ? (v as Kind) : 'spend');
+const money = (v: string) => { const c = toCents(v); return Number.isFinite(c) && c > 0 && c < 100_000_000 ? c : null; };
+const refresh = () => revalidatePath('/app', 'layout');
+
+export async function signup(_: State, f: FormData): Promise<State> {
+  const [name, email, password] = [s(f, 'name'), s(f, 'email'), String(f.get('password') ?? '')];
+  const code = process.env.SIGNUP_CODE;
+  if (!code && process.env.VERCEL) return { error: 'Sign-up is closed until the owner sets an invite code.' };
+  if (code && s(f, 'code') !== code) return { error: 'That invite code is not right.' };
+  if (!name || !/^\S+@\S+\.\S+$/.test(email)) return { error: 'Enter your name and a valid email.' };
+  if (password.length < 10) return { error: 'Use a password of at least 10 characters.' };
+  const id = await createUser(name, email, password);
+  if (!id) return { error: 'That email already has an account. Log in instead.' };
+  await startSession(id);
+  redirect('/app/connect');
+}
+export async function login(_: State, f: FormData): Promise<State> {
+  const r = await checkLogin(s(f, 'email'), String(f.get('password') ?? ''));
+  if (r === 'locked') return { error: 'Too many tries. Wait 15 minutes, then try again.' };
+  if (!r) return { error: 'Email or password is not right.' };
+  await startSession(r);
+  redirect('/app');
+}
+export async function logout() { await endSession(); redirect('/'); }
+
+export async function newKey(_: State, f: FormData): Promise<State> {
+  const u = await requireUser();
+  const key = await createApiKey(u.id, s(f, 'label'));
+  refresh();
+  return { key };
+}
+export async function revokeKey(f: FormData) {
+  const u = await requireUser();
+  await q('update api_keys set revoked_at=now() where id=$1 and user_id=$2', [Number(s(f, 'id')), u.id]);
+  refresh();
+}
+export async function testMessage(_: State, f: FormData): Promise<State> {
+  const u = await requireUser();
+  const body = s(f, 'body');
+  if (!body) return { error: 'Paste a message first.' };
+  const r = await ingest(u.id, { source: s(f, 'source'), title: s(f, 'title'), body });
+  refresh();
+  return { ok: r.message };
+}
+export async function saveOwnNames(f: FormData) {
+  const u = await requireUser();
+  await q('update users set own_names=$1 where id=$2', [s(f, 'own_names').slice(0, 500), u.id]);
+  refresh();
+}
+
+export async function addTransaction(_: State, f: FormData): Promise<State> {
+  const u = await requireUser();
+  const cents = money(s(f, 'amount'));
+  const date = s(f, 'date');
+  if (!cents || !s(f, 'merchant') || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'Enter a date, what it was for, and an amount.' };
+  await addManual(u.id, { amountCents: cents, merchant: s(f, 'merchant'), source: s(f, 'source') || 'cash',
+    categoryId: Number(s(f, 'category')) || null, occurredAt: new Date(`${date}T12:00:00${TZ_OFFSET}`) });
+  refresh();
+  return { ok: 'Added.' };
+}
+export async function editTransaction(f: FormData) {
+  const u = await requireUser();
+  await updateTransaction(u.id, Number(s(f, 'id')), { categoryId: Number(s(f, 'category')) || null, kind: kindOf(s(f, 'kind')), remember: f.get('remember') === 'on' });
+  refresh();
+}
+export async function deleteTransaction(f: FormData) {
+  const u = await requireUser();
+  await q('delete from transactions where id=$1 and user_id=$2', [Number(s(f, 'id')), u.id]);
+  refresh();
+}
+
+export async function addCategory(f: FormData) {
+  const u = await requireUser();
+  if (s(f, 'name')) await q('insert into categories (user_id, name) values ($1,$2) on conflict do nothing', [u.id, s(f, 'name').slice(0, 40)]);
+  refresh();
+}
+export async function saveCategory(f: FormData) {
+  const u = await requireUser();
+  const id = Number(s(f, 'id'));
+  if (f.get('intent') === 'delete') await q('delete from categories where id=$1 and user_id=$2', [id, u.id]);
+  else await q('update categories set budget_cents=$1 where id=$2 and user_id=$3', [money(s(f, 'budget')), id, u.id]);
+  refresh();
+}
+export async function addRule(f: FormData) {
+  const u = await requireUser();
+  const keyword = s(f, 'keyword').toLowerCase().slice(0, 120);
+  const cat = Number(s(f, 'category'));
+  const own = await q('select 1 from categories where id=$1 and user_id=$2', [cat, u.id]);
+  if (keyword.length < 2 || !own.length) return;
+  await q('insert into rules (user_id, keyword, category_id) values ($1,$2,$3) on conflict (user_id, keyword) do update set category_id=excluded.category_id', [u.id, keyword, cat]);
+  await q('update transactions set category_id=$1 where user_id=$2 and category_id is null and kind in (\'spend\',\'refund\') and strpos(lower(merchant), $3) > 0', [cat, u.id, keyword]);
+  refresh();
+}
+export async function deleteRule(f: FormData) {
+  const u = await requireUser();
+  await q('delete from rules where id=$1 and user_id=$2', [Number(s(f, 'id')), u.id]);
+  refresh();
+}
+export async function dismissMessage(f: FormData) {
+  const u = await requireUser();
+  await q("update messages set status='dismissed' where id=$1 and user_id=$2", [Number(s(f, 'id')), u.id]);
+  refresh();
+}
