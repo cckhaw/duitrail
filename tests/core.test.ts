@@ -44,6 +44,16 @@ test('TnG: plain text with no source or title is still recognised', () => {
   assert.equal(r.amountCents, 650);
 });
 
+test('TnG: title and body sent as one text do not repeat the merchant', () => {
+  const t = 'Payment To: KLCCPM-CONVEX KUALA LUMPUR';
+  const b = 'KLCCPM-CONVEX KUALA LUMPUR: RM18.00 has been deducted from your TNG eWallet.';
+  for (const body of [`${t}\n${b}`, `${t} ${b}`, b]) {
+    const r: any = parseMessage({ source: 'tng', body });
+    assert.equal(r.merchant, 'KLCCPM-CONVEX KUALA LUMPUR');
+    assert.equal(r.amountCents, 1800);
+  }
+});
+
 test('promotions and one-time codes are not counted', () => {
   assert.equal(tng('Promo', 'Get RM5 off when you pay with TNG eWallet!').type, 'unrecognised');
   assert.equal(uob('RM0 UOB: Your TAC is 123456 for MYR 50.00. Do not share.').type, 'sensitive');
