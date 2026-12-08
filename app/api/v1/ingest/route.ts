@@ -8,7 +8,7 @@ const MAX_PER_HOUR = 300;
 const reply = (status: number, body: object) => NextResponse.json(body, { status });
 
 export async function POST(req: Request) {
-  const key = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim();
+  const key = req.headers.get('authorization')?.replace(/^(?:Bearer\s+)+/i, '').trim();
   const userId = key ? await userForKey(key) : null;
   if (!userId) return reply(401, { ok: false, message: 'Missing or invalid API key.' });
 
