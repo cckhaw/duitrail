@@ -13,7 +13,7 @@ export default async function Page() {
     <div className="two">
       <section className="panel">
         <h2>Monthly budgets</h2>
-        <table><tbody>{cats.map((c) => (
+        <table className="stackrows"><tbody>{cats.map((c) => (
           <tr key={`${c.id}-${c.budget_cents}`}><td>{c.name}</td><td><form action={saveCategory}>
             <input type="hidden" name="id" value={c.id} />
             <input name="budget" inputMode="decimal" placeholder="RM, optional" defaultValue={c.budget_cents ? (c.budget_cents / 100).toFixed(2) : ''} aria-label={`Budget for ${c.name}`} />
@@ -30,7 +30,7 @@ export default async function Page() {
           <label>Goes to<select name="category">{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <button className="btn">Add rule</button>
         </form>
-        <table><tbody>{rules.map((r) => <tr key={r.id}><td>{r.keyword}</td><td>{r.name}</td><td><form action={deleteRule}><input type="hidden" name="id" value={r.id} /><button className="btn quiet danger">Remove</button></form></td></tr>)}</tbody></table>
+        <table className="stackrows"><tbody>{rules.map((r) => <tr key={r.id}><td>{r.keyword}</td><td>{r.name}</td><td><form action={deleteRule}><input type="hidden" name="id" value={r.id} /><button className="btn quiet danger">Remove</button></form></td></tr>)}</tbody></table>
       </section>
     </div>
   </>);

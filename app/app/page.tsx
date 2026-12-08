@@ -19,8 +19,8 @@ export default async function Overview({ searchParams }: { searchParams: Promise
   const catMax = Math.max(1, ...r.categories.map((c) => c.cents));
 
   return (<>
-    <div className="top" style={{ padding: 0 }}>
-      <nav className="tabs" aria-label="Group by">
+    <div className="head">
+      <nav className="seg" aria-label="Group by">
         {PERIODS.map((p) => <Link key={p} href={href(p, date)} aria-current={p === period ? 'page' : undefined}>{p[0].toUpperCase() + p.slice(1)}</Link>)}
       </nav>
       <div className="nav"><Link href={href(period, shift(period, start, -1))}>Earlier</Link><strong>{label(period, start)}</strong><Link href={href(period, shift(period, start, 1))}>Later</Link></div>
