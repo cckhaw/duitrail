@@ -1,5 +1,6 @@
 import { headers } from 'next/headers';
 import { KeyForm, TestForm } from '@/components/ConnectForms';
+import Copy from '@/components/Copy';
 import { requireUser } from '@/lib/auth';
 import { revokeKey, saveOwnNames } from '@/lib/actions';
 import { q } from '@/lib/db';
@@ -15,17 +16,29 @@ export default async function Page() {
     `select id, label, prefix, to_char(last_used_at at time zone '${TIMEZONE}', 'DD Mon, HH12:MI AM') used from api_keys where user_id=$1 and revoked_at is null order by id`, [user.id]);
 
   const send = (<>
-    <li>Add <b>Get Contents of URL</b>. URL: <code>{url}</code></li>
+    <li>Add <b>Get Contents of URL</b>. URL: <code>{url}</code> <Copy text={url} label="Copy URL" /></li>
     <li>Open its options. Method <b>POST</b>. Header <code>Authorization</code> with value <code>Bearer your-key</code>.</li>
   </>);
 
+  const shortcut = process.env.SHORTCUT_URL?.startsWith('https://www.icloud.com/shortcuts/') ? process.env.SHORTCUT_URL : '';
+
   return (<>
     <h1>Connect your iPhone</h1>
+    <section className="panel"><h2>Quick setup</h2>
+      <ol>
+        <li><b>Create a key</b> below and tap Copy.</li>
+        <li><b>Add the Duitrail shortcut.</b> {shortcut
+          ? <>Open this page on your iPhone, tap the button, and paste your key when it asks. <div className="actions" style={{ marginTop: 10 }}><a className="btn" href={shortcut}>Add to Shortcuts</a></div></>
+          : <>The one-tap shortcut is coming soon. For now, use the manual steps further down.</>}</li>
+        {shortcut && <li><b>Create two automations</b>, one for Touch &apos;n Go notifications and one for UOB texts. Each only needs <b>Run Shortcut</b> set to Duitrail, with the notification or message as input.</li>}
+      </ol>
+      {shortcut && <p className="muted" style={{ marginBottom: 0 }}>Apple does not let a link create automations, so the last step is always done in the Shortcuts app.</p>}
+    </section>
     <section className="panel"><h2>Your key</h2><KeyForm />
       <table style={{ marginTop: 14 }}><tbody>{keys.map((k: any) => <tr key={k.id}><td>{k.label} <code>{k.prefix}…</code></td><td className="muted">{k.used ? `Last used ${k.used}` : 'Not used yet'}</td><td><form action={revokeKey}><input type="hidden" name="id" value={k.id} /><button className="btn quiet danger">Revoke</button></form></td></tr>)}</tbody></table>
     </section>
     <div className="two">
-      <section className="panel"><h2>Touch &apos;n Go eWallet</h2>
+      <section className="panel"><h2>Manual setup: Touch &apos;n Go eWallet</h2>
         <ol>
           <li>In Shortcuts, create an automation: <b>When I receive a notification from</b> TNG eWallet. Set it to run immediately.</li>
           {send}
@@ -33,7 +46,7 @@ export default async function Page() {
         </ol>
         <p className="muted">No filters and no pattern matching on the phone. Promotions are set aside by the server.</p>
       </section>
-      <section className="panel"><h2>UOB text messages</h2>
+      <section className="panel"><h2>Manual setup: UOB text messages</h2>
         <ol>
           <li>Create an automation: <b>Message</b>. Leave sender empty, set <b>Message Contains</b> to <code>was made fr yr</code>. Set it to run immediately.</li>
           {send}

@@ -52,7 +52,9 @@ const uob: Parser = {
 
 const tng: Parser = {
   id: 'tng', label: "Touch 'n Go eWallet",
-  detect: (m) => /^(tng|touch)/i.test(m.source ?? '') || /TNG eWallet/i.test(m.body),
+  detect: (m) => /^(tng|touch)/i.test(m.source ?? '') || /TNG eWallet/i.test(m.body)
+    // plain text from a shortcut may carry no title or source
+    || /^You(?: have|'ve|’ve)? (?:successfully )?(?:paid|transferred|received) (?:RM|MYR)/i.test(clean(m.body)),
   parse: (m) => {
     const title = clean(m.title ?? '');
     const body = clean(m.body);
