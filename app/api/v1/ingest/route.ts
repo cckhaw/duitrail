@@ -26,8 +26,10 @@ export async function POST(req: Request) {
   const [{ n }] = await q<{ n: number }>("select count(*)::int n from messages where user_id=$1 and received_at > now() - interval '1 hour'", [userId]);
   if (n >= MAX_PER_HOUR) return reply(429, { ok: false, message: 'Too many messages this hour.' });
 
-  if (str('body')) {
-    const r = await ingest(userId, { source: str('source'), title: str('title'), subtitle: str('subtitle'), body: str('body') });
+  // Shortcuts names a field after what it holds, so accept the usual names for the message text.
+  const text = str('body') || str('File') || str('file') || str('text') || str('input') || str('message');
+  if (text) {
+    const r = await ingest(userId, { source: str('source'), title: str('title'), subtitle: str('subtitle'), body: text });
     return reply(200, { ok: true, ...r });
   }
   // Structured form for anything without a parser: { "amount": "12.50", "merchant": "…", "source": "boost" }
