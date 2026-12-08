@@ -37,6 +37,13 @@ test('TnG: every notification shape in the screenshot', () => {
   }
   assert.deepEqual(tng("You've just earned 11 points!", "You've received 11 points from your transaction! Use them now to redeem great rewards."), { type: 'points', source: 'tng', points: 11 });
 });
+test('TnG: plain text with no source or title is still recognised', () => {
+  const r: any = parseMessage({ body: 'You have paid RM6.50 to Kopi Corner.' });
+  assert.equal(r.type, 'txn');
+  assert.equal(r.source, 'tng');
+  assert.equal(r.amountCents, 650);
+});
+
 test('promotions and one-time codes are not counted', () => {
   assert.equal(tng('Promo', 'Get RM5 off when you pay with TNG eWallet!').type, 'unrecognised');
   assert.equal(uob('RM0 UOB: Your TAC is 123456 for MYR 50.00. Do not share.').type, 'sensitive');

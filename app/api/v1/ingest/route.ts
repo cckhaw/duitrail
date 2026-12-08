@@ -15,7 +15,12 @@ export async function POST(req: Request) {
   const raw = await req.text();
   if (raw.length > 5000) return reply(413, { ok: false, message: 'Request too large.' });
   let data: Record<string, unknown>;
-  try { data = JSON.parse(raw); } catch { return reply(400, { ok: false, message: 'Send a JSON body.' }); }
+  try { data = JSON.parse(raw); } catch {
+    // A shortcut that sends the message as plain text is accepted too.
+    if (!raw.trim()) return reply(400, { ok: false, message: 'Send a JSON body or the message text.' });
+    data = { body: raw };
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) data = { body: raw };
   const str = (k: string) => (typeof data?.[k] === 'string' || typeof data?.[k] === 'number' ? String(data[k]).trim() : '');
 
   const [{ n }] = await q<{ n: number }>("select count(*)::int n from messages where user_id=$1 and received_at > now() - interval '1 hour'", [userId]);
