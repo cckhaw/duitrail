@@ -7,6 +7,7 @@ const SCHEMA = `
 create table if not exists users (
   id serial primary key, email text not null unique, name text not null, password_hash text not null,
   own_names text not null default '', created_at timestamptz not null default now());
+alter table users add column if not exists pay_methods text not null default '';
 create table if not exists sessions (
   token_hash text primary key, user_id int not null references users on delete cascade, expires_at timestamptz not null);
 create table if not exists login_attempts (email text not null, at timestamptz not null default now());
