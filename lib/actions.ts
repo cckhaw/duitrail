@@ -2,7 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { endSession, requireUser, startSession } from './auth.ts';
-import { addManual, checkLogin, createApiKey, createUser, ingest, updateTransaction } from './core.ts';
+import { addManual, checkLogin, convertMessage, createApiKey, createUser, ingest, updateTransaction } from './core.ts';
 import { toCents, type Kind } from './parsers.ts';
 import { TZ_OFFSET } from './config.ts';
 import { q } from './db.ts';
@@ -112,4 +112,11 @@ export async function dismissMessage(f: FormData) {
   const u = await requireUser();
   await q("update messages set status='dismissed' where id=$1 and user_id=$2", [Number(s(f, 'id')), u.id]);
   refresh();
+}
+export async function convertInbox(f: FormData) {
+  const u = await requireUser();
+  const r = await convertMessage(u.id, Number(s(f, 'id')), { amount: s(f, 'amount'), merchant: s(f, 'merchant'), kind: kindOf(s(f, 'kind')),
+    categoryId: Number(s(f, 'category')) || null, learn: f.get('learn') === 'on' });
+  refresh();
+  redirect(`/app/inbox?${r.error ? 'err' : 'done'}=${encodeURIComponent(r.error ?? r.ok ?? '')}`);
 }

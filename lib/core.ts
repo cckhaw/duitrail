@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { getDb, q, type Q } from './db.ts';
 import { DEFAULT_CATEGORIES } from './categories.ts';
-import { maskNumbers, parseMessage, type Incoming, type Kind } from './parsers.ts';
+import { maskNumbers, parseMessage, toCents, type Incoming, type Kind, type Parsed } from './parsers.ts';
 
 export const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -66,14 +66,50 @@ export function isOwnName(merchant: string, ownNames: string) {
     .some((n) => m === n || (m.length >= 12 && n.startsWith(m)));
 }
 
+/** A learned format: the message with the amount and merchant swapped for placeholders. */
+export function makeTemplate(body: string, amount: string, merchant: string): string | null {
+  const a = amount ? body.indexOf(amount) : -1;
+  const m = merchant ? body.toLowerCase().indexOf(merchant.toLowerCase()) : -1;
+  if (a < 0 || m < 0 || (a < m + merchant.length && m < a + amount.length)) return null;
+  const spans: [number, number, string][] = [[a, a + amount.length, '{amount}'], [m, m + merchant.length, '{merchant}']];
+  spans.sort((x, y) => x[0] - y[0]);
+  let out = '', i = 0;
+  for (const [from, to, tag] of spans) { out += body.slice(i, from) + tag; i = to; }
+  return (out + body.slice(i)).trim();
+}
+
+/** Other numbers (dates, references) are treated as variable; the wording must match. */
+export function matchTemplate(template: string, body: string) {
+  const order: string[] = [];
+  const re = template.split(/(\{amount\}|\{merchant\})/).map((p) => {
+    if (p === '{amount}') { order.push('a'); return '([\\d,]+(?:\\.\\d+)?)'; }
+    if (p === '{merchant}') { order.push('m'); return '(.+?)'; }
+    return p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+').replace(/\d+/g, '\\d+');
+  }).join('');
+  const g = new RegExp(`^\\s*${re}\\s*$`, 'is').exec(body);
+  if (!g) return null;
+  const amountCents = toCents(g[order.indexOf('a') + 1]);
+  const merchant = g[order.indexOf('m') + 1].replace(/\s+/g, ' ').trim();
+  return Number.isFinite(amountCents) && amountCents > 0 && merchant ? { amountCents, merchant } : null;
+}
+
+async function learnedParse(userId: number, body: string, source: string): Promise<Parsed | null> {
+  for (const p of await q<{ template: string; kind: Kind }>('select template, kind from patterns where user_id=$1 order by id desc', [userId])) {
+    const r = matchTemplate(p.template, body);
+    if (r) return { type: 'txn', source, method: '', kind: p.kind, ...r };
+  }
+  return null;
+}
+
 export type IngestResult = { status: 'saved' | 'points' | 'duplicate' | 'ignored' | 'unrecognised'; message: string };
 
 export async function ingest(userId: number, msg: Incoming, now = new Date()): Promise<IngestResult> {
-  const parsed = parseMessage(msg);
+  let parsed = parseMessage(msg);
   if (parsed.type === 'sensitive') return { status: 'ignored', message: 'Looks like a one-time code. Not stored.' };
 
   const title = maskNumbers(msg.title ?? '').slice(0, 200);
   const body = maskNumbers(msg.body).slice(0, 1000);
+  if (parsed.type === 'unrecognised') parsed = (await learnedParse(userId, body, parsed.source)) ?? parsed;
   // Fingerprint the unmasked text, so payments differing only by account number stay separate.
   const fingerprint = sha([parsed.source, msg.title ?? '', msg.body].join('|').replace(/\s+/g, ' '));
   // A reference number or a bank timestamp makes a message unique for good.
@@ -141,5 +177,41 @@ export async function updateTransaction(userId: number, id: number, x: { categor
       'insert into rules (user_id, keyword, category_id) values ($1, lower($2), $3) on conflict (user_id, keyword) do update set category_id=excluded.category_id',
       [userId, row.merchant, x.categoryId]);
     await t('update transactions set category_id=$1 where user_id=$2 and lower(merchant)=lower($3)', [x.categoryId, userId, row.merchant]);
+  });
+}
+
+/** Turn an Inbox message into a transaction and, if asked, learn its format and category for next time. */
+export async function convertMessage(userId: number, id: number, x: { amount: string; merchant: string; kind: Kind; categoryId: number | null; learn: boolean }): Promise<{ error?: string; ok?: string }> {
+  const amount = x.amount.trim().replace(/^(RM|MYR)\s*/i, '');
+  const merchant = x.merchant.replace(/\s+/g, ' ').trim().slice(0, 120);
+  const cents = toCents(amount);
+  if (!merchant || !Number.isFinite(cents) || cents <= 0 || cents >= 100_000_000) return { error: 'Enter the amount and who it was paid to.' };
+  const db = await getDb();
+  return db.tx(async (t) => {
+    const [m] = await t<{ id: number; source: string; body: string; received_at: Date }>(
+      "select id, source, body, received_at from messages where id=$1 and user_id=$2 and status='unrecognised'", [id, userId]);
+    if (!m) return { error: 'That message is no longer in your inbox.' };
+    const own = x.categoryId ? (await t('select 1 from categories where id=$1 and user_id=$2', [x.categoryId, userId])).length > 0 : false;
+    const add = async (msg: typeof m, kind: Kind, amountCents: number, name: string, categoryId: number | null) => {
+      await t(`insert into transactions (user_id, message_id, source, method, kind, amount_cents, merchant, category_id, occurred_at)
+               values ($1,$2,$3,'',$4,$5,$6,$7,$8)`, [userId, msg.id, msg.source, kind, amountCents, name, categoryId, msg.received_at]);
+      await t("update messages set status='saved' where id=$1", [msg.id]);
+    };
+    const cat = own ? x.categoryId : x.kind === 'spend' || x.kind === 'refund' ? await categoryFor(t, userId, merchant) : null;
+    await add(m, x.kind, cents, merchant, cat);
+    if (own && x.learn) await t('insert into rules (user_id, keyword, category_id) values ($1, lower($2), $3) on conflict (user_id, keyword) do update set category_id=excluded.category_id', [userId, merchant, x.categoryId]);
+    if (!x.learn) return { ok: 'Added.' };
+
+    const template = makeTemplate(m.body, amount, merchant);
+    if (!template) return { ok: 'Added. It could not learn the format, because the amount and the name must both appear in the message exactly as typed.' };
+    await t('insert into patterns (user_id, template, kind) values ($1,$2,$3) on conflict (user_id, template) do nothing', [userId, template, x.kind]);
+    let more = 0;
+    for (const o of await t<typeof m>("select id, source, body, received_at from messages where user_id=$1 and status='unrecognised'", [userId])) {
+      const r = matchTemplate(template, o.body);
+      if (!r) continue;
+      await add(o, x.kind, r.amountCents, r.merchant, await categoryFor(t, userId, r.merchant));
+      more++;
+    }
+    return { ok: `Added. Learned this format${more ? `, and added ${more} similar message${more > 1 ? 's' : ''} from your inbox` : ''}. New ones like it will be recorded automatically.` };
   });
 }

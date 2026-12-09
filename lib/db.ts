@@ -32,6 +32,9 @@ create table if not exists transactions (
   merchant text not null, category_id int references categories on delete set null, reference text,
   occurred_at timestamptz not null);
 create index if not exists txn_user_time on transactions (user_id, occurred_at);
+create table if not exists patterns (
+  id serial primary key, user_id int not null references users on delete cascade, template text not null,
+  kind text not null default 'spend', unique (user_id, template));
 create table if not exists points (
   id serial primary key, user_id int not null references users on delete cascade, source text not null,
   points int not null, occurred_at timestamptz not null);
