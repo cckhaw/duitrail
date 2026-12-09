@@ -236,3 +236,8 @@ pre{padding:14px;white-space:pre-wrap}
 @media (max-height:480px) and (orientation:landscape){
   .bar{position:static}.tabbar{position:static!important;padding:4px}.portal main{padding-bottom:24px}
 }
+
+/* Inbox: one block per message, with its own form */
+.inbox-item{border-top:1px solid var(--line);padding:16px 0;display:grid;gap:10px;overflow-wrap:anywhere}
+.inbox-item form{margin:0}
+label.check{display:flex;align-items:center;gap:8px;min-height:44px}

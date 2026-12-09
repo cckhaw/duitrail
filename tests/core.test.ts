@@ -89,3 +89,28 @@ test('ingest: own-account transfer, dedupe, categories, isolation, report', asyn
   await updateTransaction(me, mine.id, { categoryId: theirs.id, kind: 'income', remember: true });
   assert.equal((await report(me, 'month', '2026-12-01')).total, 180, 'cross-user edits do nothing');
 });
+
+test('inbox: convert a message, learn its format, and catch the next one automatically', async () => {
+  const { convertMessage } = await import('../lib/core.ts');
+  const me = (await createUser('Learner', 'learn@example.com', 'password-learn'))!;
+  const a = 'Acme Pay: You spent RM12.50 at KEDAI KOPI ALI on 08/12/2026 ref 99182.';
+  assert.equal((await ingest(me, { source: 'acme', body: a })).status, 'unrecognised');
+  assert.equal((await ingest(me, { source: 'acme', body: 'Acme Pay: You spent RM7.00 at WARUNG BUDI on 09/12/2026 ref 12.' })).status, 'unrecognised');
+  const [{ id }] = await q('select id from messages where user_id=$1 and body=$2', [me, a]);
+  const r = await convertMessage(me, id, { amount: '12.50', merchant: 'KEDAI KOPI ALI', kind: 'spend', categoryId: null, learn: true });
+  assert.match(r.ok ?? '', /1 similar message/);
+  // the other waiting message was converted too, and a brand new one is recorded straight away
+  const next = await ingest(me, { source: 'acme', body: 'Acme Pay: You spent RM3.20 at TOKO MAJU on 10/12/2026 ref 5.' });
+  assert.equal(next.status, 'saved');
+  const rows = await q('select merchant, amount_cents from transactions where user_id=$1 order by amount_cents', [me]);
+  assert.deepEqual(rows.map((x: any) => [x.merchant, x.amount_cents]), [['TOKO MAJU', 320], ['WARUNG BUDI', 700], ['KEDAI KOPI ALI', 1250]]);
+  // wording that differs is not guessed at
+  assert.equal((await ingest(me, { source: 'acme', body: 'Acme Pay: Promo! Spend RM50 and win.' })).status, 'unrecognised');
+  // another user's patterns do not apply
+  const other = (await createUser('Other', 'other@example.com', 'password-other'))!;
+  assert.equal((await ingest(other, { source: 'acme', body: 'Acme Pay: You spent RM3.20 at TOKO MAJU on 10/12/2026 ref 5.' })).status, 'unrecognised');
+  // amount or name not found in the text: saved, but nothing learned
+  const [{ id: id2 }] = await q('select id from messages where user_id=$1 and status=$2', [other, 'unrecognised']);
+  const r2 = await convertMessage(other, id2, { amount: '3.20', merchant: 'Lunch', kind: 'spend', categoryId: null, learn: true });
+  assert.match(r2.ok ?? '', /could not learn/);
+});
