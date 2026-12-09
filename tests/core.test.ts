@@ -114,3 +114,11 @@ test('inbox: convert a message, learn its format, and catch the next one automat
   const r2 = await convertMessage(other, id2, { amount: '3.20', merchant: 'Lunch', kind: 'spend', categoryId: null, learn: true });
   assert.match(r2.ok ?? '', /could not learn/);
 });
+
+test('paid with list: defaults, custom lines, and old slugs still get a label', async () => {
+  const { payMethods, payLabel, DEFAULT_PAY } = await import('../lib/config.ts');
+  assert.deepEqual(payMethods(''), DEFAULT_PAY);
+  assert.deepEqual(payMethods('Cash\n\n  Wise  \n'), ['Cash', 'Wise']);
+  assert.equal(payLabel(DEFAULT_PAY, 'publicbank'), 'Public Bank');
+  assert.equal(payLabel(DEFAULT_PAY, 'tng'), 'tng');
+});

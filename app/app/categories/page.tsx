@@ -1,5 +1,6 @@
 import { requireUser } from '@/lib/auth';
-import { addCategory, addRule, deleteRule, saveCategory } from '@/lib/actions';
+import { addCategory, addRule, deleteRule, saveCategory, savePayMethods } from '@/lib/actions';
+import { payMethods } from '@/lib/config';
 import { q } from '@/lib/db';
 
 export const metadata = { title: 'Categories' };
@@ -33,5 +34,9 @@ export default async function Page() {
         <table className="stackrows"><tbody>{rules.map((r) => <tr key={r.id}><td>{r.keyword}</td><td>{r.name}</td><td><form action={deleteRule}><input type="hidden" name="id" value={r.id} /><button className="btn quiet danger">Remove</button></form></td></tr>)}</tbody></table>
       </section>
     </div>
+    <section className="panel"><h2>Paid with choices</h2>
+      <p className="muted">The list shown when you add a transaction by hand. One per line. Clear it to go back to the standard list. Past transactions keep their old label.</p>
+      <form action={savePayMethods} className="stack"><textarea name="methods" rows={6} defaultValue={payMethods(user.pay_methods).join('\n')} aria-label="Paid with choices" /><div><button className="btn">Save choices</button></div></form>
+    </section>
   </>);
 }

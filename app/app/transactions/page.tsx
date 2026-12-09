@@ -3,7 +3,7 @@ import AddForm from '@/components/AddForm';
 import { requireUser } from '@/lib/auth';
 import { deleteTransaction, editTransaction } from '@/lib/actions';
 import { q } from '@/lib/db';
-import { TIMEZONE } from '@/lib/config';
+import { TIMEZONE, payLabel, payMethods } from '@/lib/config';
 import { rm, today } from '@/lib/periods';
 
 export const metadata = { title: 'Transactions' };
@@ -16,6 +16,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ c
   const none = sp.category === 'none';
   const cat = Number(sp.category) || null;
   const categories = await q<{ id: number; name: string }>('select id, name from categories where user_id=$1 order by name', [user.id]);
+  const methods = payMethods(user.pay_methods);
   const rows = await q(
     `select id, merchant, amount_cents, kind, source, method, category_id,
      to_char(occurred_at at time zone '${TIMEZONE}', 'DD Mon YYYY, HH12:MI AM') at
@@ -25,14 +26,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ c
 
   return (<>
     <div className="head"><h1>Transactions</h1><a href="/api/export">Download CSV</a></div>
-    <section className="panel"><h2>Add by hand</h2><AddForm categories={categories} today={today()} /></section>
+    <section className="panel"><h2>Add by hand</h2><AddForm categories={categories} today={today()} methods={methods} /><p className="muted" style={{ marginBottom: 0 }}>Change the Paid with choices under <Link href="/app/categories">Categories</Link>.</p></section>
     <section className="panel scroll">
       {sp.category && <p><Link href="/app/transactions">Show all categories</Link></p>}
       <table className="txns">
         <thead><tr><th>When and where</th><th className="num">Amount</th><th>Sort it</th><th /></tr></thead>
         <tbody>{rows.slice(0, SIZE).map((t: any) => (
           <tr key={`${t.id}-${t.category_id}-${t.kind}`}>
-            <td><strong>{t.merchant}</strong><div className="muted">{t.at}, {t.source} {t.method}</div></td>
+            <td><strong>{t.merchant}</strong><div className="muted">{t.at}, {payLabel(methods, t.source)} {t.method}</div></td>
             <td className="num">{rm(t.amount_cents)}{t.kind !== 'spend' && <div className="muted">{t.kind}</div>}</td>
             <td><form action={editTransaction}>
               <input type="hidden" name="id" value={t.id} />

@@ -22,8 +22,8 @@ export async function endSession() {
 export async function currentUser() {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
-  const [u] = await q<{ id: number; name: string; email: string; own_names: string }>(
-    'select u.id, u.name, u.email, u.own_names from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at > now()', [sha(token)]);
+  const [u] = await q<{ id: number; name: string; email: string; own_names: string; pay_methods: string }>(
+    'select u.id, u.name, u.email, u.own_names, u.pay_methods from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at > now()', [sha(token)]);
   return u ?? null;
 }
 export async function requireUser() {

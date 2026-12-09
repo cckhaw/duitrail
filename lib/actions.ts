@@ -120,3 +120,10 @@ export async function convertInbox(f: FormData) {
   refresh();
   redirect(`/app/inbox?${r.error ? 'err' : 'done'}=${encodeURIComponent(r.error ?? r.ok ?? '')}`);
 }
+export async function savePayMethods(f: FormData) {
+  const u = await requireUser();
+  const seen = new Set<string>();
+  const list = s(f, 'methods').split('\n').map((x) => x.trim().slice(0, 30)).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())).slice(0, 20);
+  await q('update users set pay_methods=$1 where id=$2', [list.join('\n'), u.id]);
+  refresh();
+}
