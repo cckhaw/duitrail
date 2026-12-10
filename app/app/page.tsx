@@ -5,7 +5,6 @@ import { label, PERIODS, rm, shift, startOf, today, type Period } from '@/lib/pe
 
 export const metadata = { title: 'Overview' };
 import { payLabel, payMethods } from '@/lib/config';
-const SOURCES: Record<string, string> = { tng: "Touch 'n Go eWallet", uob: 'UOB', cash: 'Cash' };
 
 export default async function Overview({ searchParams }: { searchParams: Promise<{ p?: string; d?: string }> }) {
   const user = await requireUser();
@@ -63,7 +62,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
         <h2>Where it went</h2>
         <table><tbody>{r.merchants.map((m) => <tr key={m.merchant}><td>{m.merchant}<div className="muted">{m.n} payment{m.n === 1 ? '' : 's'}</div></td><td className="num">{rm(m.cents)}</td></tr>)}</tbody></table>
         {r.sources.length > 0 && <><h2 style={{ marginTop: 22 }}>Paid with</h2>
-          <table><tbody>{r.sources.map((s) => <tr key={s.source}><td>{SOURCES[s.source] ?? payLabel(payMethods(user.pay_methods), s.source)}</td><td className="num">{rm(s.cents)}</td></tr>)}</tbody></table></>}
+          <table><tbody>{r.sources.map((s) => <tr key={s.source}><td>{payLabel(payMethods(user.pay_methods), s.source)}</td><td className="num">{rm(s.cents)}</td></tr>)}</tbody></table></>}
       </section>
     </div>
   </>);

@@ -47,7 +47,7 @@ jobs:
       - name: Build and deploy to production
         id: deploy
         run: |
-          npm i -g vercel@latest
+          npm i -g vercel@68.9.0
           vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
           vercel build --prod --token="$VERCEL_TOKEN"
           url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
@@ -70,12 +70,12 @@ jobs:
           done
           [ "$state" = READY ]
           echo "id=$(echo "$d" | jq -r .id)" >> "$GITHUB_OUTPUT"
-          # The production domain must answer before anything old is removed.
+          # The live site must answer, and reach its database, before anything old is removed.
           for i in $(seq 1 20); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/") && [ "$code" = 200 ] && exit 0
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/api/health") && [ "$code" = 200 ] && exit 0
             echo "site returned $code, retrying"; sleep 6
           done
-          echo "::error::$SITE_URL did not return 200"; exit 1
+          echo "::error::$SITE_URL/api/health did not return 200"; exit 1
 
       - name: Delete all previous deployments (keep only the latest)
         run: |

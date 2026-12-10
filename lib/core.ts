@@ -23,16 +23,26 @@ export async function createUser(name: string, email: string, password: string) 
   });
 }
 
-export async function checkLogin(email: string, password: string): Promise<number | 'locked' | null> {
+/** Count this try first, then decide, so a burst of parallel requests cannot all slip under the limit. */
+export async function throttled(key: string, ip: string, limit: number): Promise<boolean> {
+  await q("delete from login_attempts where at < now() - interval '1 day'");
+  await q('insert into login_attempts (email, ip) values ($1,$2)', [key, ip]);
+  const [{ n }] = await q<{ n: number }>("select count(*)::int n from login_attempts where email=$1 and ip=$2 and at > now() - interval '15 minutes'", [key, ip]);
+  return n > limit;
+}
+
+export async function checkLogin(email: string, password: string, ip = ''): Promise<number | 'locked' | null> {
   const e = email.trim().toLowerCase();
+  // Per email and address, so a stranger cannot lock you out. A wide cap per email stops spread-out guessing.
+  if (await throttled(e, ip, 8)) return 'locked';
   const [{ n }] = await q<{ n: number }>("select count(*)::int n from login_attempts where email=$1 and at > now() - interval '15 minutes'", [e]);
-  if (n >= 8) return 'locked';
+  if (n > 40) return 'locked';
+  await q("delete from sessions where expires_at < now()");
   const [u] = await q<{ id: number; password_hash: string }>('select id, password_hash from users where email=$1', [e]);
   if (u && (await bcrypt.compare(password, u.password_hash))) {
-    await q('delete from login_attempts where email=$1', [e]);
+    await q('delete from login_attempts where email=$1 and ip=$2', [e, ip]);
     return u.id;
   }
-  await q('insert into login_attempts (email) values ($1)', [e]);
   return null;
 }
 
@@ -75,7 +85,9 @@ export function makeTemplate(body: string, amount: string, merchant: string): st
   spans.sort((x, y) => x[0] - y[0]);
   let out = '', i = 0;
   for (const [from, to, tag] of spans) { out += body.slice(i, from) + tag; i = to; }
-  return (out + body.slice(i)).trim();
+  const t = (out + body.slice(i)).trim();
+  // Too little fixed wording would match promotions too.
+  return t.replace(/\{(?:amount|merchant)\}/g, '').replace(/[^A-Za-z]/g, '').length >= 10 ? t : null;
 }
 
 /** Other numbers (dates, references) are treated as variable; the wording must match. */
@@ -181,16 +193,17 @@ export async function updateTransaction(userId: number, id: number, x: { categor
 }
 
 /** Turn an Inbox message into a transaction and, if asked, learn its format and category for next time. */
-export async function convertMessage(userId: number, id: number, x: { amount: string; merchant: string; kind: Kind; categoryId: number | null; learn: boolean }): Promise<{ error?: string; ok?: string }> {
+export async function convertMessage(userId: number, id: number, x: { amount: string; merchant: string; kind: Kind; categoryId: number | null; learn: boolean }): Promise<{ error?: 'invalid' | 'gone'; ok?: 'added' | 'learned' | 'nolearn'; more?: number }> {
   const amount = x.amount.trim().replace(/^(RM|MYR)\s*/i, '');
   const merchant = x.merchant.replace(/\s+/g, ' ').trim().slice(0, 120);
   const cents = toCents(amount);
-  if (!merchant || !Number.isFinite(cents) || cents <= 0 || cents >= 100_000_000) return { error: 'Enter the amount and who it was paid to.' };
+  if (!merchant || !Number.isFinite(cents) || cents <= 0 || cents >= 100_000_000) return { error: 'invalid' };
   const db = await getDb();
   return db.tx(async (t) => {
+    // Claim the message first: a second tap waits on this row, then finds it gone.
     const [m] = await t<{ id: number; source: string; body: string; received_at: Date }>(
-      "select id, source, body, received_at from messages where id=$1 and user_id=$2 and status='unrecognised'", [id, userId]);
-    if (!m) return { error: 'That message is no longer in your inbox.' };
+      "update messages set status='saved' where id=$1 and user_id=$2 and status='unrecognised' returning id, source, body, received_at", [id, userId]);
+    if (!m) return { error: 'gone' };
     const own = x.categoryId ? (await t('select 1 from categories where id=$1 and user_id=$2', [x.categoryId, userId])).length > 0 : false;
     const add = async (msg: typeof m, kind: Kind, amountCents: number, name: string, categoryId: number | null) => {
       await t(`insert into transactions (user_id, message_id, source, method, kind, amount_cents, merchant, category_id, occurred_at)
@@ -200,10 +213,10 @@ export async function convertMessage(userId: number, id: number, x: { amount: st
     const cat = own ? x.categoryId : x.kind === 'spend' || x.kind === 'refund' ? await categoryFor(t, userId, merchant) : null;
     await add(m, x.kind, cents, merchant, cat);
     if (own && x.learn) await t('insert into rules (user_id, keyword, category_id) values ($1, lower($2), $3) on conflict (user_id, keyword) do update set category_id=excluded.category_id', [userId, merchant, x.categoryId]);
-    if (!x.learn) return { ok: 'Added.' };
+    if (!x.learn) return { ok: 'added' };
 
     const template = makeTemplate(m.body, amount, merchant);
-    if (!template) return { ok: 'Added. It could not learn the format, because the amount and the name must both appear in the message exactly as typed.' };
+    if (!template) return { ok: 'nolearn' };
     await t('insert into patterns (user_id, template, kind) values ($1,$2,$3) on conflict (user_id, template) do nothing', [userId, template, x.kind]);
     let more = 0;
     for (const o of await t<typeof m>("select id, source, body, received_at from messages where user_id=$1 and status='unrecognised'", [userId])) {
@@ -212,6 +225,12 @@ export async function convertMessage(userId: number, id: number, x: { amount: st
       await add(o, x.kind, r.amountCents, r.merchant, await categoryFor(t, userId, r.merchant));
       more++;
     }
-    return { ok: `Added. Learned this format${more ? `, and added ${more} similar message${more > 1 ? 's' : ''} from your inbox` : ''}. New ones like it will be recorded automatically.` };
+    return { ok: 'learned', more };
   });
+}
+
+/** Remove the source message too, or the same text is refused as a duplicate if it is sent again. */
+export async function removeTransaction(userId: number, id: number) {
+  await q('delete from messages where id=(select message_id from transactions where id=$1 and user_id=$2) and user_id=$2', [id, userId]);
+  await q('delete from transactions where id=$1 and user_id=$2', [id, userId]);
 }

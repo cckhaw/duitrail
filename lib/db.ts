@@ -11,6 +11,7 @@ alter table users add column if not exists pay_methods text not null default '';
 create table if not exists sessions (
   token_hash text primary key, user_id int not null references users on delete cascade, expires_at timestamptz not null);
 create table if not exists login_attempts (email text not null, at timestamptz not null default now());
+alter table login_attempts add column if not exists ip text not null default '';
 create table if not exists api_keys (
   id serial primary key, user_id int not null references users on delete cascade, label text not null,
   key_hash text not null unique, prefix text not null, created_at timestamptz not null default now(),
@@ -71,7 +72,8 @@ async function connect(): Promise<DB> {
       tx: (fn) => lite.transaction((t) => fn(async (sql, params) => (await t.query(sql, params as any[])).rows as any)) as any,
     };
   }
-  await db.exec(SCHEMA);
+  // One instance at a time: parallel cold starts can collide on create table.
+  await db.exec(`select pg_advisory_lock(7461001); ${SCHEMA}; select pg_advisory_unlock(7461001);`);
   return db;
 }
 
