@@ -26,7 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ c
 
   return (<>
     <div className="head"><h1>Transactions</h1><a href="/api/export">Download CSV</a></div>
-    <section className="panel"><h2>Add by hand</h2><AddForm categories={categories} today={today()} methods={methods} /><p className="muted" style={{ marginBottom: 0 }}>Change the Paid with choices under <Link href="/app/categories">Categories</Link>.</p></section>
+    <section className="panel"><h2>Add by hand</h2><AddForm categories={categories} today={today()} methods={methods} /><p className="muted hint">Change the Paid with choices under <Link href="/app/categories">Categories</Link>.</p></section>
     <section className="panel scroll">
       {sp.category && <p><Link href="/app/transactions">Show all categories</Link></p>}
       <table className="txns">

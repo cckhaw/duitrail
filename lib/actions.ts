@@ -1,8 +1,9 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { headers } from 'next/headers';
 import { endSession, requireUser, startSession } from './auth.ts';
-import { addManual, checkLogin, convertMessage, createApiKey, createUser, ingest, updateTransaction } from './core.ts';
+import { addManual, checkLogin, convertMessage, createApiKey, createUser, ingest, removeTransaction, throttled, updateTransaction } from './core.ts';
 import { toCents, type Kind } from './parsers.ts';
 import { TZ_OFFSET } from './config.ts';
 import { q } from './db.ts';
@@ -13,12 +14,16 @@ const KINDS: Kind[] = ['spend', 'transfer', 'income', 'refund'];
 const kindOf = (v: string): Kind => (KINDS.includes(v as Kind) ? (v as Kind) : 'spend');
 const money = (v: string) => { const c = toCents(v); return Number.isFinite(c) && c > 0 && c < 100_000_000 ? c : null; };
 const refresh = () => revalidatePath('/app', 'layout');
+const clientIp = async () => ((await headers()).get('x-forwarded-for') ?? '').split(',')[0].trim();
 
 export async function signup(_: State, f: FormData): Promise<State> {
   const [name, email, password] = [s(f, 'name'), s(f, 'email'), String(f.get('password') ?? '')];
   const code = process.env.SIGNUP_CODE;
   if (!code && process.env.VERCEL) return { error: 'Sign-up is closed until the owner sets an invite code.' };
-  if (code && s(f, 'code') !== code) return { error: 'That invite code is not right.' };
+  if (code && s(f, 'code') !== code) {
+    if (await throttled('signup-code', await clientIp(), 10)) return { error: 'Too many tries. Wait 15 minutes, then try again.' };
+    return { error: 'That invite code is not right.' };
+  }
   if (!name || !/^\S+@\S+\.\S+$/.test(email)) return { error: 'Enter your name and a valid email.' };
   if (password.length < 10) return { error: 'Use a password of at least 10 characters.' };
   const id = await createUser(name, email, password);
@@ -27,7 +32,7 @@ export async function signup(_: State, f: FormData): Promise<State> {
   redirect('/app/connect');
 }
 export async function login(_: State, f: FormData): Promise<State> {
-  const r = await checkLogin(s(f, 'email'), String(f.get('password') ?? ''));
+  const r = await checkLogin(s(f, 'email'), String(f.get('password') ?? ''), await clientIp());
   if (r === 'locked') return { error: 'Too many tries. Wait 15 minutes, then try again.' };
   if (!r) return { error: 'Email or password is not right.' };
   await startSession(r);
@@ -77,7 +82,7 @@ export async function editTransaction(f: FormData) {
 }
 export async function deleteTransaction(f: FormData) {
   const u = await requireUser();
-  await q('delete from transactions where id=$1 and user_id=$2', [Number(s(f, 'id')), u.id]);
+  await removeTransaction(u.id, Number(s(f, 'id')));
   refresh();
 }
 
@@ -118,7 +123,7 @@ export async function convertInbox(f: FormData) {
   const r = await convertMessage(u.id, Number(s(f, 'id')), { amount: s(f, 'amount'), merchant: s(f, 'merchant'), kind: kindOf(s(f, 'kind')),
     categoryId: Number(s(f, 'category')) || null, learn: f.get('learn') === 'on' });
   refresh();
-  redirect(`/app/inbox?${r.error ? 'err' : 'done'}=${encodeURIComponent(r.error ?? r.ok ?? '')}`);
+  redirect(`/app/inbox?${r.error ? `err=${r.error}` : `done=${r.ok}${r.more ? `&n=${Math.min(r.more, 99)}` : ''}`}`);
 }
 export async function savePayMethods(f: FormData) {
   const u = await requireUser();

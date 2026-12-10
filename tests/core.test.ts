@@ -98,7 +98,8 @@ test('inbox: convert a message, learn its format, and catch the next one automat
   assert.equal((await ingest(me, { source: 'acme', body: 'Acme Pay: You spent RM7.00 at WARUNG BUDI on 09/12/2026 ref 12.' })).status, 'unrecognised');
   const [{ id }] = await q('select id from messages where user_id=$1 and body=$2', [me, a]);
   const r = await convertMessage(me, id, { amount: '12.50', merchant: 'KEDAI KOPI ALI', kind: 'spend', categoryId: null, learn: true });
-  assert.match(r.ok ?? '', /1 similar message/);
+  assert.equal(r.ok, 'learned');
+  assert.equal(r.more, 1);
   // the other waiting message was converted too, and a brand new one is recorded straight away
   const next = await ingest(me, { source: 'acme', body: 'Acme Pay: You spent RM3.20 at TOKO MAJU on 10/12/2026 ref 5.' });
   assert.equal(next.status, 'saved');
@@ -112,7 +113,7 @@ test('inbox: convert a message, learn its format, and catch the next one automat
   // amount or name not found in the text: saved, but nothing learned
   const [{ id: id2 }] = await q('select id from messages where user_id=$1 and status=$2', [other, 'unrecognised']);
   const r2 = await convertMessage(other, id2, { amount: '3.20', merchant: 'Lunch', kind: 'spend', categoryId: null, learn: true });
-  assert.match(r2.ok ?? '', /could not learn/);
+  assert.equal(r2.ok, 'nolearn');
 });
 
 test('paid with list: defaults, custom lines, and old slugs still get a label', async () => {
@@ -120,5 +121,44 @@ test('paid with list: defaults, custom lines, and old slugs still get a label', 
   assert.deepEqual(payMethods(''), DEFAULT_PAY);
   assert.deepEqual(payMethods('Cash\n\n  Wise  \n'), ['Cash', 'Wise']);
   assert.equal(payLabel(DEFAULT_PAY, 'publicbank'), 'Public Bank');
-  assert.equal(payLabel(DEFAULT_PAY, 'tng'), 'tng');
+  assert.equal(payLabel(DEFAULT_PAY, 'tng'), "Touch 'n Go");
+  assert.equal(payLabel(DEFAULT_PAY, 'wise'), 'wise');
+});
+
+test('inbox: a double tap makes one transaction, and a loose format is not learned', async () => {
+  const { convertMessage } = await import('../lib/core.ts');
+  const me = (await createUser('Tapper', 'tap@example.com', 'password-tap'))!;
+  await ingest(me, { source: 'acme', body: 'Acme Pay: You spent RM4.40 at KEDAI MAJU on 08/12/2026.' });
+  const [{ id }] = await q('select id from messages where user_id=$1', [me]);
+  const go = () => convertMessage(me, id, { amount: '4.40', merchant: 'KEDAI MAJU', kind: 'spend', categoryId: null, learn: false });
+  const out = await Promise.all([go(), go()]);
+  assert.deepEqual(out.map((x) => x.ok ?? x.error).sort(), ['added', 'gone']);
+  assert.equal((await q('select 1 from transactions where user_id=$1', [me])).length, 1);
+  await ingest(me, { source: 'x', body: 'RM5.00 Kopi' });
+  const [{ id: id2 }] = await q("select id from messages where user_id=$1 and status='unrecognised'", [me]);
+  const r = await convertMessage(me, id2, { amount: '5.00', merchant: 'Kopi', kind: 'spend', categoryId: null, learn: true });
+  assert.equal(r.ok, 'nolearn');
+  assert.equal((await ingest(me, { source: 'x', body: 'RM5 off your first ride today' })).status, 'unrecognised');
+});
+
+test('deleting a transaction lets the same message be recorded again', async () => {
+  const { removeTransaction } = await import('../lib/core.ts');
+  const me = (await createUser('Deleter', 'del@example.com', 'password-del'))!;
+  const uobMsg = { body: 'RM0 UOB: DuitNow Payment was made fr yr A/C ***1111 for MYR 20.00 to KEDAI ABC on 02 Dec 2026 08:43AM.' };
+  assert.equal((await ingest(me, uobMsg)).status, 'saved');
+  assert.equal((await ingest(me, uobMsg)).status, 'duplicate');
+  const [{ id }] = await q('select id from transactions where user_id=$1', [me]);
+  await removeTransaction(me, id);
+  assert.equal((await ingest(me, uobMsg)).status, 'saved');
+});
+
+test('login: locks per address after 8 tries, and another address is unaffected', async () => {
+  const { checkLogin, throttled } = await import('../lib/core.ts');
+  await createUser('Locker', 'lock@example.com', 'right-password-1');
+  for (let i = 0; i < 8; i++) assert.equal(await checkLogin('lock@example.com', 'wrong', '1.1.1.1'), null);
+  assert.equal(await checkLogin('lock@example.com', 'right-password-1', '1.1.1.1'), 'locked');
+  assert.equal(typeof (await checkLogin('lock@example.com', 'right-password-1', '2.2.2.2')), 'number');
+  // parallel tries cannot all slip under the limit
+  const burst = await Promise.all(Array.from({ length: 20 }, () => throttled('burst', '3.3.3.3', 5)));
+  assert.ok(burst.filter((x) => !x).length <= 5);
 });

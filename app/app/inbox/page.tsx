@@ -1,21 +1,31 @@
 import { requireUser } from '@/lib/auth';
 import { convertInbox, dismissMessage } from '@/lib/actions';
 import { q } from '@/lib/db';
+import Submit from '@/components/Submit';
 
 export const metadata = { title: 'Inbox' };
 
+// The page words the banner, so a link cannot put its own text on the screen.
+const DONE: Record<string, string> = {
+  added: 'Added.',
+  learned: 'Added. Learned this format. New messages like it will be recorded automatically.',
+  nolearn: 'Added, but not learned. The amount and name must appear in the message exactly as typed, with some other wording around them.',
+};
+const ERR: Record<string, string> = { invalid: 'Enter the amount and who it was paid to.', gone: 'That message is no longer in your inbox.' };
+
 const guessAmount = (body: string) => body.match(/(?:RM|MYR)\s?([\d,]+(?:\.\d{1,2})?)/i)?.[1] ?? '';
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ done?: string; err?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ done?: string; err?: string; n?: string }> }) {
   const user = await requireUser();
-  const { done, err } = await searchParams;
+  const { done, err, n } = await searchParams;
+  const more = Math.min(Number(n) || 0, 99);
   const rows = await q<{ id: number; source: string; title: string; body: string }>(
     "select id, source, title, body from messages where user_id=$1 and status='unrecognised' order by id desc limit 100", [user.id]);
   const cats = await q<{ id: number; name: string }>('select id, name from categories where user_id=$1 order by name', [user.id]);
   return (<>
     <h1>Inbox</h1>
-    {done && <p className="ok" role="status">{done}</p>}
-    {err && <p className="error" role="alert">{err}</p>}
+    {done && DONE[done] && <p className="ok" role="status">{DONE[done]}{more > 0 && ` ${more} similar message${more > 1 ? 's' : ''} in your inbox ${more > 1 ? 'were' : 'was'} added too.`}</p>}
+    {err && ERR[err] && <p className="error" role="alert">{ERR[err]}</p>}
     <section className="panel">
       <p>Messages that did not match a known payment format. If one is a real payment, fill in the amount and who it was paid to, and tick <b>Learn this format</b>. Similar messages are then recorded for you. Promotions can be dismissed.</p>
       {rows.map((m) => (
@@ -30,7 +40,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
             <label>Category<select name="category"><option value="">Sort for me</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
             <label>Type<select name="kind"><option value="spend">Spending</option><option value="income">Income</option><option value="transfer">Transfer</option><option value="refund">Refund</option></select></label>
             <label className="check"><input type="checkbox" name="learn" defaultChecked /> Learn this format</label>
-            <button className="btn">Add transaction</button>
+            <Submit>Add transaction</Submit>
           </form>
           <form action={dismissMessage}><input type="hidden" name="id" value={m.id} /><button className="btn quiet">Dismiss</button></form>
         </div>))}

@@ -8,4 +8,5 @@ export const DEFAULT_PAY = ['Cash', 'Maybank', 'Public Bank', 'Boost', 'ShopeePa
 export const payMethods = (raw: string) => { const l = raw.split('\n').map((x) => x.trim()).filter(Boolean); return l.length ? l : DEFAULT_PAY; };
 /** Stored value: lower case, no spaces, so "Public Bank" matches older "publicbank" entries. */
 export const paySlug = (m: string) => m.toLowerCase().replace(/\s+/g, '');
-export const payLabel = (list: string[], source: string) => list.find((m) => paySlug(m) === source) ?? source;
+const AUTO: Record<string, string> = { tng: "Touch 'n Go", uob: 'UOB' };
+export const payLabel = (list: string[], source: string) => AUTO[source] ?? list.find((m) => paySlug(m) === source) ?? source;
