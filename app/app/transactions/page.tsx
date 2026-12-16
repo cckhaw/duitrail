@@ -44,7 +44,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
           <input type="radio" name="what" id="add-pts" className="m-pts" /><label htmlFor="add-pts">Reward points</label>
         </div>
         <div className="pane pane-pay"><AddForm categories={categories} today={today()} methods={methods} />
-          <p className="muted hint">Change the Paid with choices under <Link href="/app/categories">Categories</Link>.</p></div>
+          <p className="muted hint">Change the Paid with choices under <Link href="/app/settings">Settings</Link>.</p></div>
         <div className="pane pane-pts"><AddPointsForm programmes={programmes} today={today()} /></div>
       </section></>);
   }

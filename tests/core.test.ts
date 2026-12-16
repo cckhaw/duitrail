@@ -235,3 +235,24 @@ test('reward points: add by hand, filter, sort and paginate', async () => {
   const range = await listPoints(me, parsePointFilters({ from: '2026-11-10', to: '2026-11-12' }));
   assert.equal(range.total, 3);
 });
+
+test('learned patterns can be corrected or removed', async () => {
+  const { updatePattern, removePattern, ingest } = await import('../lib/core.ts');
+  const { q } = await import('../lib/db.ts');
+  const me = (await createUser('Fix', 'fixpat@example.com', 'password-fixpat'))!;
+  const other = (await createUser('Fix Two', 'fixpat2@example.com', 'password-fixpat2'))!;
+  await q("insert into patterns (user_id, template, kind) values ($1,'Zorblax bonus: you earned {points} points today','points'), ($2,'x {points} y','points')", [me, other]);
+  const [p] = await q<{ id: number }>('select id from patterns where user_id=$1', [me]);
+  const [o] = await q<{ id: number }>('select id from patterns where user_id=$1', [other]);
+  assert.equal(await updatePattern(me, p.id, { kind: 'points', label: ' ' }), false); // points need a programme
+  assert.equal(await updatePattern(me, p.id, { kind: 'bogus', label: 'A' }), false);
+  assert.equal(await updatePattern(me, o.id, { kind: 'pointsout', label: 'A' }), false); // not mine
+  assert.equal(await updatePattern(me, p.id, { kind: 'pointsout', label: 'Zorblax' }), true);
+  await ingest(me, { source: 'sms', body: 'Zorblax bonus: you earned 50 points today' } as any);
+  const [r] = await q<{ source: string; points: number }>('select source, points from points where user_id=$1', [me]);
+  assert.deepEqual([r.source, r.points], ['Zorblax', -50]);
+  await removePattern(other, p.id); // someone else's id does nothing
+  assert.equal((await q('select 1 from patterns where id=$1', [p.id])).length, 1);
+  await removePattern(me, p.id);
+  assert.equal((await q('select 1 from patterns where id=$1', [p.id])).length, 0);
+});

@@ -198,6 +198,18 @@ export async function addPointsManual(userId: number, x: { source: string; point
   return true;
 }
 
+const PATTERN_KINDS = ['spend', 'transfer', 'income', 'refund', 'points', 'pointsout'];
+/** Correct what a learned message pattern does: its type and, for points, the programme name. */
+export async function updatePattern(userId: number, id: number, x: { kind: string; label: string }) {
+  if (!PATTERN_KINDS.includes(x.kind)) return false;
+  const label = x.kind.startsWith('points') ? x.label.trim().slice(0, 60) : '';
+  if (x.kind.startsWith('points') && !label) return false;
+  return (await q('update patterns set kind=$1, label=$2 where id=$3 and user_id=$4 returning id', [x.kind, label, id, userId])).length > 0;
+}
+export async function removePattern(userId: number, id: number) {
+  await q('delete from patterns where id=$1 and user_id=$2', [id, userId]);
+}
+
 export async function updateTransaction(userId: number, id: number, x: { categoryId: number | null; kind: Kind; remember: boolean }) {
   const db = await getDb();
   await db.tx(async (t) => {

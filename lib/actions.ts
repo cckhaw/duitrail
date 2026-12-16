@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { endSession, requireUser, startSession } from './auth.ts';
-import { addManual, addPointsManual,checkLogin, convertMessage, convertPoints, createApiKey, createUser, ingest, removePoints, removeTransaction, throttled, updateTransaction } from './core.ts';
+import { addManual, addPointsManual,checkLogin, convertMessage, convertPoints, createApiKey, createUser, ingest, removePattern, removePoints, removeTransaction, throttled, updatePattern, updateTransaction } from './core.ts';
 import { toCents, type Kind } from './parsers.ts';
 import { TZ_OFFSET } from './config.ts';
 import { q } from './db.ts';
@@ -148,6 +148,16 @@ export async function convertInbox(f: FormData) {
     categoryId: Number(s(f, 'category')) || null, learn: f.get('learn') === 'on' });
   refresh();
   inboxResult(r);
+}
+export async function savePattern(f: FormData) {
+  const u = await requireUser();
+  await updatePattern(u.id, Number(s(f, 'id')), { kind: s(f, 'kind'), label: s(f, 'label') });
+  refresh();
+}
+export async function deletePattern(f: FormData) {
+  const u = await requireUser();
+  await removePattern(u.id, Number(s(f, 'id')));
+  refresh();
 }
 export async function savePayMethods(f: FormData) {
   const u = await requireUser();
