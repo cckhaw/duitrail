@@ -2,6 +2,7 @@ import { requireUser } from '@/lib/auth';
 import { convertInbox, convertInboxPoints, dismissMessage } from '@/lib/actions';
 import { q } from '@/lib/db';
 import Submit from '@/components/Submit';
+import { TIMEZONE } from '@/lib/config';
 
 export const metadata = { title: 'Inbox' };
 
@@ -23,45 +24,68 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
   const user = await requireUser();
   const { done, err, n } = await searchParams;
   const more = Math.min(Number(n) || 0, 99);
-  const rows = await q<{ id: number; source: string; title: string; body: string }>(
-    "select id, source, title, body from messages where user_id=$1 and status='unrecognised' order by id desc limit 100", [user.id]);
+  const rows = await q<{ id: number; source: string; title: string; body: string; at: string }>(
+    `select id, source, title, body, to_char(received_at at time zone '${TIMEZONE}', 'DD Mon, HH12:MI AM') at from messages where user_id=$1 and status='unrecognised' order by id desc limit 100`, [user.id]);
   const programmes = await q<{ source: string }>('select distinct source from points where user_id=$1 order by source', [user.id]);
   const cats = await q<{ id: number; name: string }>('select id, name from categories where user_id=$1 order by name', [user.id]);
+  const learn = (
+    <label className="switch">
+      <span>Learn this wording<small>Similar messages are then recorded for you.</small></span>
+      <input type="checkbox" role="switch" name="learn" defaultChecked />
+    </label>);
   return (<>
-    <h1>Inbox</h1>
-    {done && DONE[done] && <p className="ok" role="status">{DONE[done]}{more > 0 && ` ${more} similar message${more > 1 ? 's' : ''} in your inbox ${more > 1 ? 'were' : 'was'} added too.`}</p>}
-    {err && ERR[err] && <p className="error" role="alert">{ERR[err]}</p>}
-    <section className="panel">
-      <p>Messages that did not match a known payment format. If one is a real payment, fill in the amount and who it was paid to, and tick <b>Learn this format</b>. Reward points messages have their own form under <b>It is reward points</b>. Similar messages are then recorded for you. Promotions can be dismissed.</p>
-      {rows.map((m) => (
-        <div className="inbox-item" key={m.id}>
-          <div className="muted">{m.source}</div>
+    <div className="head"><h1>Inbox</h1>{rows.length > 0 && <span className="muted">{rows.length} to review</span>}</div>
+    {done && DONE[done] && <p className="banner" role="status">{DONE[done]}{more > 0 && ` ${more} similar message${more > 1 ? 's' : ''} in your inbox ${more > 1 ? 'were' : 'was'} added too.`}</p>}
+    {err && ERR[err] && <p className="banner bad" role="alert">{ERR[err]}</p>}
+    <p className="muted lead-in">Messages Duitrail could not read. Tell it what each one is once, and it learns the wording for next time.</p>
+    {rows.map((m) => {
+      const pts = Boolean(guessPoints(m.body)) && !guessAmount(m.body);
+      return (
+        <article className="msg" key={m.id}>
+          <header><span className="chip">{m.source}</span><span className="muted">{m.at}</span></header>
           {m.title && <strong>{m.title}</strong>}
-          <div>{m.body}</div>
-          <form action={convertInbox} className="row">
+          <blockquote>{m.body}</blockquote>
+
+          <div className="mode" role="radiogroup" aria-label="What is this message?">
+            <input type="radio" name={`mode${m.id}`} id={`pay${m.id}`} className="m-pay" defaultChecked={!pts} />
+            <label htmlFor={`pay${m.id}`}>Payment</label>
+            <input type="radio" name={`mode${m.id}`} id={`pts${m.id}`} className="m-pts" defaultChecked={pts} />
+            <label htmlFor={`pts${m.id}`}>Reward points</label>
+          </div>
+
+          <form action={convertInbox} className="pane pane-pay">
             <input type="hidden" name="id" value={m.id} />
-            <label>Amount (RM)<input name="amount" inputMode="decimal" defaultValue={guessAmount(m.body)} required /></label>
-            <label>Paid to, as written above<input name="merchant" required /></label>
-            <label>Category<select name="category"><option value="">Sort for me</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-            <label>Type<select name="kind"><option value="spend">Spending</option><option value="income">Income</option><option value="transfer">Transfer</option><option value="refund">Refund</option></select></label>
-            <label className="check"><input type="checkbox" name="learn" defaultChecked /> Learn this format</label>
-            <Submit>Add transaction</Submit>
+            <div className="fields">
+              <label>Amount (RM)<input name="amount" inputMode="decimal" defaultValue={guessAmount(m.body)} required /></label>
+              <label>Type<select name="kind"><option value="spend">Spending</option><option value="income">Money in</option><option value="transfer">Own transfer</option><option value="refund">Refund</option></select></label>
+              <label className="wide">Paid to<input name="merchant" required placeholder="Copy the name as written above" /></label>
+              <label className="wide">Category<select name="category"><option value="">Sort for me</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            </div>
+            {learn}
+            <Submit className="btn block">Add transaction</Submit>
           </form>
-          <details>
-            <summary>It is reward points</summary>
-            <form action={convertInboxPoints} className="row" style={{ marginTop: 10 }}>
-              <input type="hidden" name="id" value={m.id} />
+
+          <form action={convertInboxPoints} className="pane pane-pts">
+            <input type="hidden" name="id" value={m.id} />
+            <div className="fields">
               <label>Points<input name="points" inputMode="numeric" defaultValue={guessPoints(m.body)} required /></label>
-              <label>Rewards programme<input name="source" list="programmes" placeholder="For example Touch 'n Go" required /></label>
-              <label>Points were<select name="direction"><option value="earned">Earned</option><option value="used">Used</option></select></label>
-              <label className="check"><input type="checkbox" name="learn" defaultChecked /> Learn this format</label>
-              <Submit>Add points</Submit>
-            </form>
-          </details>
-          <form action={dismissMessage}><input type="hidden" name="id" value={m.id} /><button className="btn quiet">Dismiss</button></form>
-        </div>))}
-      <datalist id="programmes">{programmes.map((x) => <option key={x.source} value={x.source} />)}</datalist>
-      {rows.length === 0 && <p className="ok">Nothing waiting.</p>}
-    </section>
+              <div className="field">
+                <span className="lbl">Points were</span>
+                <div className="mode small" role="radiogroup" aria-label="Points were">
+                  <input type="radio" name="direction" value="earned" id={`e${m.id}`} defaultChecked /><label htmlFor={`e${m.id}`}>Earned</label>
+                  <input type="radio" name="direction" value="used" id={`u${m.id}`} /><label htmlFor={`u${m.id}`}>Used</label>
+                </div>
+              </div>
+              <label className="wide">Rewards programme<input name="source" list="programmes" required placeholder="For example Touch 'n Go" /></label>
+            </div>
+            {learn}
+            <Submit className="btn block">Add points</Submit>
+          </form>
+
+          <form action={dismissMessage} className="dismiss"><input type="hidden" name="id" value={m.id} /><button className="btn quiet">Not a payment? Dismiss</button></form>
+        </article>);
+    })}
+    <datalist id="programmes">{programmes.map((x) => <option key={x.source} value={x.source} />)}</datalist>
+    {rows.length === 0 && <section className="panel empty"><b>All clear</b><p className="muted">Nothing is waiting for you.</p></section>}
   </>);
 }
