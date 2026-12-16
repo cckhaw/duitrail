@@ -213,3 +213,25 @@ test('transactions: filter, sort and paginate', async () => {
   const junk = parseFilters({ sort: 'x; drop table', size: '9999', page: '-4', from: 'tomorrow', kind: 'nope' });
   assert.deepEqual([junk.sort, junk.size, junk.page, junk.from, junk.kind], ['new', 50, 1, '', '']);
 });
+
+test('reward points: add by hand, filter, sort and paginate', async () => {
+  const { listPoints, parsePointFilters } = await import('../lib/transactions.ts');
+  const { addPointsManual } = await import('../lib/core.ts');
+  const me = (await createUser('Pts', 'ptsl@example.com', 'password-pts1'))!;
+  const other = (await createUser('Pts Two', 'ptsl2@example.com', 'password-pts2'))!;
+  assert.equal(await addPointsManual(me, { source: ' ', points: 5, used: false }), false);
+  assert.equal(await addPointsManual(me, { source: 'Shopee', points: 1.5, used: false }), false);
+  for (let i = 1; i <= 30; i++) await addPointsManual(me, { source: i % 2 ? 'Shopee' : 'Grab', points: i * 10, used: i % 5 === 0, occurredAt: new Date(`2026-11-${String(i).padStart(2, '0')}T12:00:00+08:00`) });
+  await addPointsManual(other, { source: 'Shopee', points: 999999, used: false });
+  const all = await listPoints(me, parsePointFilters({ size: '25' }));
+  assert.equal(all.total, 30); assert.equal(all.pages, 2); assert.equal(all.rows.length, 25);
+  assert.equal(all.rows[0].points, -300); // newest first, day 30 was "used"
+  const grab = await listPoints(me, parsePointFilters({ source: 'Grab', dir: 'out' }));
+  assert.ok(grab.rows.every((r) => r.points < 0 && r.source === 'Grab'));
+  const most = await listPoints(me, parsePointFilters({ sort: 'most', size: '25', page: '9' }));
+  assert.equal(most.page, 2); // page is clamped to the last one
+  const top = await listPoints(me, parsePointFilters({ sort: 'most' }));
+  assert.equal(Math.abs(top.rows[0].points), 300);
+  const range = await listPoints(me, parsePointFilters({ from: '2026-11-10', to: '2026-11-12' }));
+  assert.equal(range.total, 3);
+});

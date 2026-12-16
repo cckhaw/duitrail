@@ -54,3 +54,42 @@ export async function listTransactions(userId: number, f: Filters) {
      from transactions where ${w} order by ${SORTS[f.sort][1]} limit ${f.size} offset ${(page - 1) * f.size}`, args);
   return { rows, total: n, cents, page, pages };
 }
+
+export const POINT_SORTS = {
+  new: ['Newest first', 'occurred_at desc, id desc'],
+  old: ['Oldest first', 'occurred_at asc, id asc'],
+  most: ['Most points', 'abs(points) desc, id desc'],
+  least: ['Fewest points', 'abs(points) asc, id desc'],
+} as const;
+export type PointFilters = { source: string; dir: '' | 'in' | 'out'; from: string; to: string; sort: keyof typeof POINT_SORTS; size: number; page: number };
+
+export function parsePointFilters(sp: Record<string, string | undefined>): PointFilters {
+  const size = Number(sp.size);
+  return {
+    source: (sp.source ?? '').slice(0, 60),
+    dir: sp.dir === 'in' || sp.dir === 'out' ? sp.dir : '',
+    from: DATE.test(sp.from ?? '') ? sp.from! : '',
+    to: DATE.test(sp.to ?? '') ? sp.to! : '',
+    sort: (sp.sort ?? '') in POINT_SORTS ? (sp.sort as keyof typeof POINT_SORTS) : 'new',
+    size: SIZES.includes(size) ? size : 50,
+    page: Math.max(1, Math.floor(Number(sp.page) || 1)),
+  };
+}
+
+export async function listPoints(userId: number, f: PointFilters) {
+  const args: unknown[] = [userId];
+  const where = ['user_id=$1'];
+  const add = (sql: string, v: unknown) => { args.push(v); where.push(sql.replace('?', `$${args.length}`)); };
+  if (f.source) add('source=?', f.source);
+  if (f.dir === 'in') where.push('points > 0'); else if (f.dir === 'out') where.push('points < 0');
+  if (f.from) add('occurred_at >= ?', instant(f.from));
+  if (f.to) add('occurred_at < ?', instant(shift('day', f.to, 1)));
+  const w = where.join(' and ');
+  const [{ n, net }] = await q<{ n: number; net: number }>(`select count(*)::int n, coalesce(sum(points),0)::int net from points where ${w}`, args);
+  const pages = Math.max(1, Math.ceil(n / f.size));
+  const page = Math.min(f.page, pages);
+  const rows = await q<{ id: number; source: string; points: number; at: string }>(
+    `select id, source, points, to_char(occurred_at at time zone '${TIMEZONE}', 'DD Mon YYYY, HH12:MI AM') at
+     from points where ${w} order by ${POINT_SORTS[f.sort][1]} limit ${f.size} offset ${(page - 1) * f.size}`, args);
+  return { rows, total: n, net, page, pages };
+}

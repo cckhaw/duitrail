@@ -191,6 +191,13 @@ export async function addManual(userId: number, x: { amountCents: number; mercha
   });
 }
 
+export async function addPointsManual(userId: number, x: { source: string; points: number; used: boolean; occurredAt?: Date }) {
+  const source = x.source.trim().slice(0, 60);
+  if (!source || !Number.isInteger(x.points) || x.points <= 0 || x.points >= 1e9) return false;
+  await q('insert into points (user_id, source, points, occurred_at) values ($1,$2,$3,$4)', [userId, source, x.used ? -x.points : x.points, (x.occurredAt ?? new Date()).toISOString()]);
+  return true;
+}
+
 export async function updateTransaction(userId: number, id: number, x: { categoryId: number | null; kind: Kind; remember: boolean }) {
   const db = await getDb();
   await db.tx(async (t) => {
