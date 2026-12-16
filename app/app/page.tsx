@@ -61,6 +61,8 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       <section className="panel">
         <h2>Where it went</h2>
         <table><tbody>{r.merchants.map((m) => <tr key={m.merchant}><td>{m.merchant}<div className="muted">{m.n} payment{m.n === 1 ? '' : 's'}</div></td><td className="num">{rm(m.cents)}</td></tr>)}</tbody></table>
+        {r.rewards.length > 0 && <><h2 style={{ marginTop: 22 }}>Reward points</h2>
+          <table><thead><tr><th /><th className="num">This {period}</th><th className="num">Balance</th></tr></thead><tbody>{r.rewards.map((w) => <tr key={w.source}><td>{payLabel(payMethods(user.pay_methods), w.source)}</td><td className="num">{w.period > 0 ? '+' : ''}{w.period.toLocaleString()}</td><td className="num">{w.balance.toLocaleString()}</td></tr>)}</tbody></table></>}
         {r.sources.length > 0 && <><h2 style={{ marginTop: 22 }}>Paid with</h2>
           <table><tbody>{r.sources.map((s) => <tr key={s.source}><td>{payLabel(payMethods(user.pay_methods), s.source)}</td><td className="num">{rm(s.cents)}</td></tr>)}</tbody></table></>}
       </section>

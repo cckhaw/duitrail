@@ -76,39 +76,55 @@ export function isOwnName(merchant: string, ownNames: string) {
     .some((n) => m === n || (m.length >= 12 && n.startsWith(m)));
 }
 
+/** Swap the chosen spans for placeholders. Too little fixed wording would match promotions too, so refuse. */
+function blank(body: string, spans: [number, number, string][]): string | null {
+  spans.sort((x, y) => x[0] - y[0]);
+  let out = '', i = 0;
+  for (const [from, to, tag] of spans) { out += body.slice(i, from) + tag; i = to; }
+  const t = (out + body.slice(i)).trim();
+  return t.replace(/\{\w+\}/g, '').replace(/[^A-Za-z]/g, '').length >= 10 ? t : null;
+}
+
 /** A learned format: the message with the amount and merchant swapped for placeholders. */
 export function makeTemplate(body: string, amount: string, merchant: string): string | null {
   const a = amount ? body.indexOf(amount) : -1;
   const m = merchant ? body.toLowerCase().indexOf(merchant.toLowerCase()) : -1;
   if (a < 0 || m < 0 || (a < m + merchant.length && m < a + amount.length)) return null;
-  const spans: [number, number, string][] = [[a, a + amount.length, '{amount}'], [m, m + merchant.length, '{merchant}']];
-  spans.sort((x, y) => x[0] - y[0]);
-  let out = '', i = 0;
-  for (const [from, to, tag] of spans) { out += body.slice(i, from) + tag; i = to; }
-  const t = (out + body.slice(i)).trim();
-  // Too little fixed wording would match promotions too.
-  return t.replace(/\{(?:amount|merchant)\}/g, '').replace(/[^A-Za-z]/g, '').length >= 10 ? t : null;
+  return blank(body, [[a, a + amount.length, '{amount}'], [m, m + merchant.length, '{merchant}']]);
+}
+
+/** Same for a reward points message: only the number of points varies. */
+export function makePointsTemplate(body: string, points: string): string | null {
+  const at = points ? body.search(new RegExp(`(?<![\\d.,])${points.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\d])`)) : -1;
+  return at < 0 ? null : blank(body, [[at, at + points.length, '{points}']]);
 }
 
 /** Other numbers (dates, references) are treated as variable; the wording must match. */
-export function matchTemplate(template: string, body: string) {
+export function matchTemplate(template: string, body: string): { points: number } | { amountCents: number; merchant: string } | null {
   const order: string[] = [];
-  const re = template.split(/(\{amount\}|\{merchant\})/).map((p) => {
+  const re = template.split(/(\{amount\}|\{merchant\}|\{points\})/).map((p) => {
     if (p === '{amount}') { order.push('a'); return '([\\d,]+(?:\\.\\d+)?)'; }
     if (p === '{merchant}') { order.push('m'); return '(.+?)'; }
+    if (p === '{points}') { order.push('p'); return '([\\d,]+)'; }
     return p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+').replace(/\d+/g, '\\d+');
   }).join('');
   const g = new RegExp(`^\\s*${re}\\s*$`, 'is').exec(body);
   if (!g) return null;
+  if (order[0] === 'p') {
+    const points = Number(g[1].replace(/,/g, ''));
+    return Number.isInteger(points) && points > 0 && points < 1e9 ? { points } : null;
+  }
   const amountCents = toCents(g[order.indexOf('a') + 1]);
   const merchant = g[order.indexOf('m') + 1].replace(/\s+/g, ' ').trim();
   return Number.isFinite(amountCents) && amountCents > 0 && merchant ? { amountCents, merchant } : null;
 }
 
 async function learnedParse(userId: number, body: string, source: string): Promise<Parsed | null> {
-  for (const p of await q<{ template: string; kind: Kind }>('select template, kind from patterns where user_id=$1 order by id desc', [userId])) {
+  for (const p of await q<{ template: string; kind: string; label: string }>('select template, kind, label from patterns where user_id=$1 order by id desc', [userId])) {
     const r = matchTemplate(p.template, body);
-    if (r) return { type: 'txn', source, method: '', kind: p.kind, ...r };
+    if (!r) continue;
+    if ('points' in r) return { type: 'points', source: p.label || source, points: p.kind === 'pointsout' ? -r.points : r.points };
+    return { type: 'txn', source, method: '', kind: p.kind as Kind, ...r };
   }
   return null;
 }
@@ -142,7 +158,7 @@ export async function ingest(userId: number, msg: Incoming, now = new Date()): P
       [userId, parsed.source, title, body, status, fingerprint, now.toISOString()]);
 
     if (parsed.type === 'points') {
-      await t('insert into points (user_id, source, points, occurred_at) values ($1,$2,$3,$4)', [userId, parsed.source, parsed.points, now.toISOString()]);
+      await t('insert into points (user_id, source, points, occurred_at, message_id) values ($1,$2,$3,$4,$5)', [userId, parsed.source, parsed.points, now.toISOString(), m.id]);
       return { status: 'points', message: `${parsed.points} points recorded.` };
     }
     if (parsed.type !== 'txn') return { status: 'unrecognised', message: 'Kept in your inbox for review.' };
@@ -193,7 +209,7 @@ export async function updateTransaction(userId: number, id: number, x: { categor
 }
 
 /** Turn an Inbox message into a transaction and, if asked, learn its format and category for next time. */
-export async function convertMessage(userId: number, id: number, x: { amount: string; merchant: string; kind: Kind; categoryId: number | null; learn: boolean }): Promise<{ error?: 'invalid' | 'gone'; ok?: 'added' | 'learned' | 'nolearn'; more?: number }> {
+export async function convertMessage(userId: number, id: number, x: { amount: string; merchant: string; kind: Kind; categoryId: number | null; learn: boolean }): Promise<{ error?: 'invalid' | 'ptsinvalid' | 'gone'; ok?: 'added' | 'learned' | 'nolearn' | 'ptsadded' | 'ptslearned' | 'ptsnolearn'; more?: number }> {
   const amount = x.amount.trim().replace(/^(RM|MYR)\s*/i, '');
   const merchant = x.merchant.replace(/\s+/g, ' ').trim().slice(0, 120);
   const cents = toCents(amount);
@@ -221,7 +237,7 @@ export async function convertMessage(userId: number, id: number, x: { amount: st
     let more = 0;
     for (const o of await t<typeof m>("select id, source, body, received_at from messages where user_id=$1 and status='unrecognised'", [userId])) {
       const r = matchTemplate(template, o.body);
-      if (!r) continue;
+      if (!r || !('merchant' in r)) continue;
       await add(o, x.kind, r.amountCents, r.merchant, await categoryFor(t, userId, r.merchant));
       more++;
     }
@@ -233,4 +249,41 @@ export async function convertMessage(userId: number, id: number, x: { amount: st
 export async function removeTransaction(userId: number, id: number) {
   await q('delete from messages where id=(select message_id from transactions where id=$1 and user_id=$2) and user_id=$2', [id, userId]);
   await q('delete from transactions where id=$1 and user_id=$2', [id, userId]);
+}
+
+/** Turn an Inbox message into reward points for a programme and, if asked, learn its wording. */
+export async function convertPoints(userId: number, id: number, x: { points: string; source: string; used: boolean; learn: boolean }): Promise<Awaited<ReturnType<typeof convertMessage>>> {
+  const typed = x.points.trim();
+  const points = Number(typed.replace(/,/g, ''));
+  const source = x.source.replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!source || !Number.isInteger(points) || points <= 0 || points >= 1e9) return { error: 'ptsinvalid' };
+  const sign = x.used ? -1 : 1;
+  const db = await getDb();
+  return db.tx(async (t) => {
+    type Msg = { id: number; body: string; received_at: Date };
+    const claim = "update messages set status='points' where id=$1 and user_id=$2 and status='unrecognised' returning id, body, received_at";
+    const add = (m: Msg, n: number) => t('insert into points (user_id, source, points, occurred_at, message_id) values ($1,$2,$3,$4,$5)', [userId, source, sign * n, m.received_at, m.id]);
+    const [m] = await t<Msg>(claim, [id, userId]);
+    if (!m) return { error: 'gone' };
+    await add(m, points);
+    if (!x.learn) return { ok: 'ptsadded' };
+    const template = makePointsTemplate(m.body, typed);
+    if (!template) return { ok: 'ptsnolearn' };
+    await t('insert into patterns (user_id, template, kind, label) values ($1,$2,$3,$4) on conflict (user_id, template) do nothing', [userId, template, x.used ? 'pointsout' : 'points', source]);
+    let more = 0;
+    for (const o of await t<Msg>("select id, body, received_at from messages where user_id=$1 and status='unrecognised'", [userId])) {
+      const r = matchTemplate(template, o.body);
+      if (!r || !('points' in r)) continue;
+      await t<Msg>(claim, [o.id, userId]);
+      await add(o, r.points);
+      more++;
+    }
+    return { ok: 'ptslearned', more };
+  });
+}
+
+/** Remove a points entry and its message, so the same text can be recorded again. */
+export async function removePoints(userId: number, id: number) {
+  await q('delete from messages where id=(select message_id from points where id=$1 and user_id=$2) and user_id=$2', [id, userId]);
+  await q('delete from points where id=$1 and user_id=$2', [id, userId]);
 }
