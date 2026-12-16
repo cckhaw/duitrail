@@ -40,6 +40,8 @@ create table if not exists patterns (
 create table if not exists points (
   id serial primary key, user_id int not null references users on delete cascade, source text not null,
   points int not null, occurred_at timestamptz not null);
+alter table points add column if not exists message_id int references messages on delete set null;
+alter table patterns add column if not exists label text not null default '';
 `;
 
 async function connect(): Promise<DB> {

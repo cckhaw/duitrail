@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { endSession, requireUser, startSession } from './auth.ts';
-import { addManual, checkLogin, convertMessage, createApiKey, createUser, ingest, removeTransaction, throttled, updateTransaction } from './core.ts';
+import { addManual, checkLogin, convertMessage, convertPoints, createApiKey, createUser, ingest, removePoints, removeTransaction, throttled, updateTransaction } from './core.ts';
 import { toCents, type Kind } from './parsers.ts';
 import { TZ_OFFSET } from './config.ts';
 import { q } from './db.ts';
@@ -118,12 +118,27 @@ export async function dismissMessage(f: FormData) {
   await q("update messages set status='dismissed' where id=$1 and user_id=$2", [Number(s(f, 'id')), u.id]);
   refresh();
 }
+const inboxResult = (r: { error?: string; ok?: string; more?: number }): never =>
+  redirect(`/app/inbox?${r.error ? `err=${r.error}` : `done=${r.ok}${r.more ? `&n=${Math.min(r.more, 99)}` : ''}`}`);
+
+export async function convertInboxPoints(f: FormData) {
+  const u = await requireUser();
+  const r = await convertPoints(u.id, Number(s(f, 'id')), { points: s(f, 'points'), source: s(f, 'source'), used: s(f, 'direction') === 'used', learn: f.get('learn') === 'on' });
+  refresh();
+  inboxResult(r);
+}
+export async function deletePoints(f: FormData) {
+  const u = await requireUser();
+  await removePoints(u.id, Number(s(f, 'id')));
+  refresh();
+}
+
 export async function convertInbox(f: FormData) {
   const u = await requireUser();
   const r = await convertMessage(u.id, Number(s(f, 'id')), { amount: s(f, 'amount'), merchant: s(f, 'merchant'), kind: kindOf(s(f, 'kind')),
     categoryId: Number(s(f, 'category')) || null, learn: f.get('learn') === 'on' });
   refresh();
-  redirect(`/app/inbox?${r.error ? `err=${r.error}` : `done=${r.ok}${r.more ? `&n=${Math.min(r.more, 99)}` : ''}`}`);
+  inboxResult(r);
 }
 export async function savePayMethods(f: FormData) {
   const u = await requireUser();

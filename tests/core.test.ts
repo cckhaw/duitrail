@@ -162,3 +162,29 @@ test('login: locks per address after 8 tries, and another address is unaffected'
   const burst = await Promise.all(Array.from({ length: 20 }, () => throttled('burst', '3.3.3.3', 5)));
   assert.ok(burst.filter((x) => !x).length <= 5);
 });
+
+test('reward points: convert, learn by programme, track a balance, and resend after delete', async () => {
+  const { convertPoints, removePoints } = await import('../lib/core.ts');
+  const me = (await createUser('Points', 'pts@example.com', 'password-points'))!;
+  const m1 = 'GOrewards: Congrats! You collected 250 bonus pts from your purchase on 08/12/2026.';
+  await ingest(me, { source: 'acme', body: m1 });
+  await ingest(me, { source: 'acme', body: 'GOrewards: Congrats! You collected 1,200 bonus pts from your purchase on 09/12/2026.' });
+  const [{ id }] = await q('select id from messages where user_id=$1 and body=$2', [me, m1]);
+  assert.deepEqual(await convertPoints(me, id, { points: '250', source: 'GO Rewards', used: false, learn: true }), { ok: 'ptslearned', more: 1 });
+  // a new message in the learned wording is recorded straight away, under the same programme
+  assert.equal((await ingest(me, { source: 'acme', body: 'GOrewards: Congrats! You collected 80 bonus pts from your purchase on 10/12/2026.' })).status, 'points');
+  // spending wording used by "used" points learns a negative entry
+  const used = 'GOrewards: You redeemed 500 pts for a voucher on 11/12/2026.';
+  await ingest(me, { source: 'acme', body: used });
+  const [{ id: uid }] = await q('select id from messages where user_id=$1 and body=$2', [me, used]);
+  await convertPoints(me, uid, { points: '500', source: 'GO Rewards', used: true, learn: true });
+  const [{ sum }] = await q('select sum(points)::int sum from points where user_id=$1 and source=$2', [me, 'GO Rewards']);
+  assert.equal(sum, 250 + 1200 + 80 - 500);
+  // not guessed: a number in the wrong place, or a double tap
+  assert.equal((await convertPoints(me, id, { points: '250', source: 'GO Rewards', used: false, learn: false })).error, 'gone');
+  assert.equal((await convertPoints(me, id, { points: '0', source: 'GO Rewards', used: false, learn: false })).error, 'ptsinvalid');
+  // deleting an entry lets the same message be recorded again
+  const [{ id: pid }] = await q('select id from points where user_id=$1 and points=80', [me]);
+  await removePoints(me, pid);
+  assert.equal((await ingest(me, { source: 'acme', body: 'GOrewards: Congrats! You collected 80 bonus pts from your purchase on 10/12/2026.' })).status, 'points');
+});

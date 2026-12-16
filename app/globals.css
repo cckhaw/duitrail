@@ -251,3 +251,4 @@ td select,td input{height:40px}
 td select{padding-right:2em;background-position:right .6em center}
 .row .btn{height:46px;padding-top:0;padding-bottom:0}
 .panel .hint{margin:14px 0 0}
+input[list]::-webkit-calendar-picker-indicator{display:none!important}
