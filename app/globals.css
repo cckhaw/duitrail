@@ -252,3 +252,20 @@ td select{padding-right:2em;background-position:right .6em center}
 .row .btn{height:46px;padding-top:0;padding-bottom:0}
 .panel .hint{margin:14px 0 0}
 input[list]::-webkit-calendar-picker-indicator{display:none!important}
+
+/* Transactions: filter panel and pager */
+.filter-head{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px}
+.filters{margin-top:10px}
+.filters>label{flex:1 1 140px}
+.pager{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;margin:16px 0 0}
+.pager a,.pager span:not([style]){min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);text-decoration:none;font-weight:600}
+.pager a:hover{border-color:var(--orange)}
+.pager .now{background:var(--grad);border-color:transparent;color:var(--on-accent)}
+.pager .off{opacity:.4}
+.pager .gap{border:0;background:none;min-width:20px;padding:0}
+/* Inside a card a details block has no divider of its own; the arrow shows it opens */
+.panel details{border:0;padding:0}
+.panel details>summary.filter-head{list-style:none}
+.panel details>summary.filter-head::-webkit-details-marker{display:none}
+.panel details>summary.filter-head::after{content:"";margin-left:auto;width:10px;height:10px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translateY(-2px);transition:transform .2s}
+.panel details[open]>summary.filter-head::after{transform:rotate(-135deg)}
