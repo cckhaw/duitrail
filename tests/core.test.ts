@@ -188,3 +188,28 @@ test('reward points: convert, learn by programme, track a balance, and resend af
   await removePoints(me, pid);
   assert.equal((await ingest(me, { source: 'acme', body: 'GOrewards: Congrats! You collected 80 bonus pts from your purchase on 10/12/2026.' })).status, 'points');
 });
+
+test('transactions: filter, sort and paginate', async () => {
+  const { listTransactions, parseFilters } = await import('../lib/transactions.ts');
+  const me = (await createUser('Filter', 'filter@example.com', 'password-filter'))!;
+  const other = (await createUser('Filter Two', 'filter2@example.com', 'password-filter2'))!;
+  const { addManual } = await import('../lib/core.ts');
+  for (let i = 1; i <= 30; i++) await addManual(me, { amountCents: i * 100, merchant: i % 2 ? `Kopi ${i}` : `Roti ${i}`, source: i % 3 ? 'cash' : 'boost', occurredAt: new Date(`2026-11-${String(i).padStart(2, '0')}T12:00:00+08:00`) });
+  await addManual(other, { amountCents: 99999, merchant: 'Kopi Secret', source: 'cash' });
+  const get = (sp: Record<string, string>) => listTransactions(me, parseFilters(sp));
+  assert.equal((await get({})).total, 30);                                   // never another user's rows
+  const p1 = await get({ size: '25' }); const p2 = await get({ size: '25', page: '2' });
+  assert.deepEqual([p1.rows.length, p2.rows.length, p1.pages], [25, 5, 2]);
+  assert.equal((await get({ size: '25', page: '99' })).page, 2);              // a page past the end is pulled back
+  assert.equal((await get({ q: 'kopi' })).total, 15);                         // search ignores case
+  assert.equal((await get({ source: 'boost' })).total, 10);
+  const range = await get({ from: '2026-11-10', to: '2026-11-12' });
+  assert.deepEqual(range.rows.map((r: any) => r.amount_cents).sort((a: number, b: number) => a - b), [1000, 1100, 1200]);
+  assert.equal(range.cents, 3300);
+  assert.equal((await get({ sort: 'big' })).rows[0].amount_cents, 3000);
+  assert.equal((await get({ sort: 'az' })).rows[0].merchant, 'Kopi 1');
+  assert.equal((await get({ kind: 'income' })).total, 0);
+  // junk in the address falls back to safe defaults
+  const junk = parseFilters({ sort: 'x; drop table', size: '9999', page: '-4', from: 'tomorrow', kind: 'nope' });
+  assert.deepEqual([junk.sort, junk.size, junk.page, junk.from, junk.kind], ['new', 50, 1, '', '']);
+});
