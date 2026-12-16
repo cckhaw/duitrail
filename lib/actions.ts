@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { endSession, requireUser, startSession } from './auth.ts';
-import { addManual, checkLogin, convertMessage, convertPoints, createApiKey, createUser, ingest, removePoints, removeTransaction, throttled, updateTransaction } from './core.ts';
+import { addManual, addPointsManual,checkLogin, convertMessage, convertPoints, createApiKey, createUser, ingest, removePoints, removeTransaction, throttled, updateTransaction } from './core.ts';
 import { toCents, type Kind } from './parsers.ts';
 import { TZ_OFFSET } from './config.ts';
 import { q } from './db.ts';
@@ -72,6 +72,15 @@ export async function addTransaction(_: State, f: FormData): Promise<State> {
   if (!cents || !s(f, 'merchant') || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'Enter a date, what it was for, and an amount.' };
   await addManual(u.id, { amountCents: cents, merchant: s(f, 'merchant'), source: s(f, 'source') || 'cash',
     categoryId: Number(s(f, 'category')) || null, occurredAt: new Date(`${date}T12:00:00${TZ_OFFSET}`) });
+  refresh();
+  return { ok: 'Added.' };
+}
+export async function addPoints(_: State, f: FormData): Promise<State> {
+  const u = await requireUser();
+  const date = s(f, 'date');
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(date) && await addPointsManual(u.id, { source: s(f, 'source'), points: Number(s(f, 'points').replace(/,/g, '')), used: s(f, 'dir') === 'out',
+    occurredAt: new Date(`${date}T12:00:00${TZ_OFFSET}`) });
+  if (!ok) return { error: 'Enter a date, the programme, and a whole number of points.' };
   refresh();
   return { ok: 'Added.' };
 }
