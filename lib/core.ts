@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { getDb, q, type Q } from './db.ts';
 import { DEFAULT_CATEGORIES } from './categories.ts';
+import { ingestFund, isFundText } from './fund.ts';
 import { maskNumbers, parseMessage, toCents, type Incoming, type Kind, type Parsed } from './parsers.ts';
 
 export const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -132,6 +133,7 @@ async function learnedParse(userId: number, body: string, source: string): Promi
 export type IngestResult = { status: 'saved' | 'points' | 'duplicate' | 'ignored' | 'unrecognised'; message: string };
 
 export async function ingest(userId: number, msg: Incoming, now = new Date()): Promise<IngestResult> {
+  if (isFundText(msg.body)) return ingestFund(userId, msg.body, now);
   let parsed = parseMessage(msg);
   if (parsed.type === 'sensitive') return { status: 'ignored', message: 'Looks like a one-time code. Not stored.' };
 

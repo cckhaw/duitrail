@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { addManual, ingest, userForKey } from '@/lib/core';
 import { toCents } from '@/lib/parsers';
 import { q } from '@/lib/db';
+import { isFundText } from '@/lib/fund';
 
 export const runtime = 'nodejs';
 const MAX_PER_HOUR = 300;
@@ -13,7 +14,8 @@ export async function POST(req: Request) {
   if (!userId) return reply(401, { ok: false, message: 'Missing or invalid API key.' });
 
   const raw = await req.text();
-  if (raw.length > 5000) return reply(413, { ok: false, message: 'Request too large.' });
+  // A household fund message repeats its older lines, so it may run long.
+  if (raw.length > (isFundText(raw) ? 20000 : 5000)) return reply(413, { ok: false, message: 'Request too large.' });
   let data: Record<string, unknown>;
   try { data = JSON.parse(raw); } catch {
     // A shortcut that sends the message as plain text is accepted too.

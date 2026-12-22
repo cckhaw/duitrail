@@ -42,6 +42,10 @@ create table if not exists points (
   points int not null, occurred_at timestamptz not null);
 alter table points add column if not exists message_id int references messages on delete set null;
 alter table patterns add column if not exists label text not null default '';
+create table if not exists fund_entries (
+  id serial primary key, user_id int not null references users on delete cascade, entry_date date not null,
+  prior_cents int, items jsonb not null, balance_cents int not null, line text not null, key text not null,
+  created_at timestamptz not null default now(), unique (user_id, key));
 `;
 
 async function connect(): Promise<DB> {

@@ -7,6 +7,7 @@ import { addManual, addPointsManual,checkLogin, convertMessage, convertPoints, c
 import { toCents, type Kind } from './parsers.ts';
 import { TZ_OFFSET } from './config.ts';
 import { q } from './db.ts';
+import { removeFundEntry } from './fund.ts';
 
 export type State = { error?: string; ok?: string; key?: string };
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
@@ -164,5 +165,11 @@ export async function savePayMethods(f: FormData) {
   const seen = new Set<string>();
   const list = s(f, 'methods').split('\n').map((x) => x.trim().slice(0, 30)).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())).slice(0, 20);
   await q('update users set pay_methods=$1 where id=$2', [list.join('\n'), u.id]);
+  refresh();
+}
+
+export async function deleteFundEntry(f: FormData) {
+  const u = await requireUser();
+  await removeFundEntry(u.id, Number(s(f, 'id')));
   refresh();
 }

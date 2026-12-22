@@ -31,6 +31,8 @@ The key identifies the user, so everyone shares one URL and has their own creden
     { "source": "uob", "body": "RM0 UOB: DuitNow QR was made ..." }
     { "source": "boost", "amount": "12.50", "merchant": "..." }
 
+Text with "Balance as at <date> = RM<before> - RM<amount> <label> = RM<after>" lines is logged to the Household fund page instead, with each sum checked.
+
 Reply: `{ "ok": true, "status": "saved|points|duplicate|ignored|unrecognised", "message": "..." }`
 
 ## Add a bank or wallet
