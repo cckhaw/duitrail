@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 process.env.PGLITE_DIR = 'memory://';
 delete process.env.DATABASE_URL;
-const { parseFund, fundLedger, fundLine, updateFundEntry, removeFundEntry } = await import('../lib/fund.ts');
+const { parseFund, fundLedger, fundLine, updateFundEntry, removeFundEntry, addFundEntry } = await import('../lib/fund.ts');
 const { createUser, ingest } = await import('../lib/core.ts');
 
 // Made-up figures in the same shapes as real household fund messages, older lines repeated each time.
@@ -94,4 +94,24 @@ test('fund: your edits and removals stand when the line is shared again', async 
   assert.match(r.message, /read 2 lines, 0 new, 2 already recorded/);
   ({ rows } = await fundLedger(u));
   assert.deepEqual(rows.map((x) => [x.date, x.items[0].l, x.balanceCents, x.edited, x.problems]), [['2026-12-21', 'breakfast', 148200, true, []]]);
+});
+
+test('fund: an entry added by hand starts from the balance before it and is not doubled by a later share', async () => {
+  const u = (await createUser('Fund4', 'fund4@example.com', 'a long password'))!;
+  assert.equal(await addFundEntry(u, { date: '2026-12-01', cents: 50000, label: 'top up' }), 'added'); // empty fund: starts at zero
+  await ingest(u, { body: 'Balance as at 2 Dec 2026 = RM500 - RM40 petrol = RM460' });
+  assert.equal(await addFundEntry(u, { date: '2026-12-23', cents: -5000, label: 'groceries' }), 'added');
+  assert.equal(await addFundEntry(u, { date: 'soon', cents: -5000, label: 'x' }), 'invalid');
+  assert.equal(await addFundEntry(u, { date: '2026-12-24', cents: 0, label: 'x' }), 'invalid');
+
+  // Her later message has the same step, with other wording: already recorded, and your entry stays.
+  const r = await ingest(u, { body: 'Balance as at 23 Dec 2026 = RM460 - RM50 groceries at Lotus = RM410' });
+  assert.match(r.message, /read 1 line, 0 new, 1 already recorded/);
+  const { rows, balanceCents, sumsCents } = await fundLedger(u);
+  assert.deepEqual(rows.map((x) => [x.date, x.items[0].l, x.priorCents, x.balanceCents, x.problems]), [
+    ['2026-12-01', 'top up', null, 50000, []],
+    ['2026-12-02', 'petrol', 50000, 46000, []],
+    ['2026-12-23', 'groceries', 46000, 41000, []],
+  ]);
+  assert.deepEqual([balanceCents, sumsCents], [41000, 41000]);
 });

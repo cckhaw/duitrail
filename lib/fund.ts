@@ -129,6 +129,24 @@ export async function updateFundEntry(userId: number, id: number, text: string, 
     [l.date, l.priorCents, JSON.stringify(l.items), l.balanceCents, l.line, id, userId])).length > 0;
 }
 
+/** An entry you add by hand. It starts from the balance of the entry before its date and is marked
+ *  edited, so a later share with the same step counts it as already recorded and leaves it as you wrote it. */
+export async function addFundEntry(userId: number, x: { date: string; cents: number; label: string }): Promise<'added' | 'exists' | 'invalid'> {
+  const label = x.label.replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date) || Number.isNaN(new Date(x.date).getTime())) return 'invalid';
+  if (!Number.isInteger(x.cents) || x.cents === 0 || Math.abs(x.cents) >= 100_000_000) return 'invalid';
+  const [before] = await q<{ balance_cents: number }>(
+    'select balance_cents from fund_entries where user_id=$1 and removed_at is null and entry_date <= $2 order by entry_date desc, id desc limit 1', [userId, x.date]);
+  const priorCents = before?.balance_cents ?? null;
+  const l = { date: x.date, priorCents, items: [{ c: x.cents, l: label }], balanceCents: (priorCents ?? 0) + x.cents };
+  const line = fundLine(l);
+  const [r] = await q(
+    `insert into fund_entries (user_id, entry_date, prior_cents, items, balance_cents, line, key, edited) values ($1,$2,$3,$4,$5,$6,$7,true)
+     on conflict (user_id, key) do nothing returning id`,
+    [userId, l.date, l.priorCents, JSON.stringify(l.items), l.balanceCents, line, keyOf(l)]);
+  return r ? 'added' : 'exists';
+}
+
 /** Hidden rather than deleted, so sharing a message that still has the line does not bring it back. */
 export async function removeFundEntry(userId: number, id: number) {
   await q('update fund_entries set removed_at=now() where id=$1 and user_id=$2', [id, userId]);
