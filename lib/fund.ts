@@ -67,6 +67,18 @@ export function fundLine(r: Pick<FundLine, 'date' | 'priorCents' | 'items' | 'ba
   return `Balance as at ${d} ${MON[m - 1]} ${y}${r.priorCents === null ? '' : ` = RM${num(r.priorCents)}`} ${items} = RM${num(r.balanceCents)}`;
 }
 
+export type FundGroupBy = 'day' | 'week' | 'month';
+/** The day, the week (from Monday) or the month an entry's date falls in, as a sortable key and a heading. */
+export function fundGroup(date: string, by: FundGroupBy): { key: string; label: string } {
+  const [y, m, d] = date.split('-').map(Number);
+  if (by === 'month') return { key: date.slice(0, 7), label: `${MON[m - 1]} ${y}` };
+  if (by === 'day') return { key: date, label: `${d} ${MON[m - 1]} ${y}` };
+  const t = new Date(Date.UTC(y, m - 1, d));
+  t.setUTCDate(d - ((t.getUTCDay() + 6) % 7));
+  const key = t.toISOString().slice(0, 10);
+  return { key, label: `Week of ${t.getUTCDate()} ${MON[t.getUTCMonth()]} ${t.getUTCFullYear()}` };
+}
+
 /** All entries in date order, each checked against its own sum and against the line before it. */
 export async function fundLedger(userId: number) {
   const rows = await q<{ id: number; date: string; prior_cents: number | null; items: FundItem[]; balance_cents: number; line: string; edited: boolean }>(

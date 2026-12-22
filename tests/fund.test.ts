@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 process.env.PGLITE_DIR = 'memory://';
 delete process.env.DATABASE_URL;
-const { parseFund, fundLedger, fundLine, updateFundEntry, removeFundEntry, addFundEntry } = await import('../lib/fund.ts');
+const { parseFund, fundLedger, fundLine, updateFundEntry, removeFundEntry, addFundEntry, fundGroup } = await import('../lib/fund.ts');
 const { createUser, ingest } = await import('../lib/core.ts');
 
 // Made-up figures in the same shapes as real household fund messages, older lines repeated each time.
@@ -114,4 +114,12 @@ test('fund: an entry added by hand starts from the balance before it and is not 
     ['2026-12-23', 'groceries', 46000, 41000, []],
   ]);
   assert.deepEqual([balanceCents, sumsCents], [41000, 41000]);
+});
+
+test('fund: groups by day, week from Monday, and month', () => {
+  assert.deepEqual(fundGroup('2026-12-22', 'day'), { key: '2026-12-22', label: '22 Dec 2026' });
+  assert.deepEqual(fundGroup('2026-12-22', 'month'), { key: '2026-12', label: 'Dec 2026' });
+  assert.deepEqual(fundGroup('2026-12-22', 'week'), { key: '2026-12-21', label: 'Week of 21 Dec 2026' }); // a Tuesday
+  assert.deepEqual(fundGroup('2026-12-20', 'week'), { key: '2026-12-14', label: 'Week of 14 Dec 2026' }); // a Sunday
+  assert.equal(fundGroup('2027-01-01', 'week').key, '2026-12-28');
 });
