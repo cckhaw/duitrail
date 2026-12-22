@@ -7,6 +7,8 @@ import { ingestFund, isFundText } from './fund.ts';
 import { maskNumbers, parseMessage, toCents, type Incoming, type Kind, type Parsed } from './parsers.ts';
 
 export const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+// Compared against when the email is unknown, so a wrong email takes as long as a wrong password.
+const DUMMY_HASH = bcrypt.hashSync(randomBytes(16).toString('hex'), 11);
 
 export async function createUser(name: string, email: string, password: string) {
   const db = await getDb();
@@ -40,7 +42,8 @@ export async function checkLogin(email: string, password: string, ip = ''): Prom
   if (n > 40) return 'locked';
   await q("delete from sessions where expires_at < now()");
   const [u] = await q<{ id: number; password_hash: string }>('select id, password_hash from users where email=$1', [e]);
-  if (u && (await bcrypt.compare(password, u.password_hash))) {
+  const ok = await bcrypt.compare(password, u?.password_hash ?? DUMMY_HASH);
+  if (u && ok) {
     await q('delete from login_attempts where email=$1 and ip=$2', [e, ip]);
     return u.id;
   }
