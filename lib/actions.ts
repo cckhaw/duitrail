@@ -7,7 +7,7 @@ import { addManual, addPointsManual,checkLogin, convertMessage, convertPoints, c
 import { toCents, type Kind } from './parsers.ts';
 import { TZ_OFFSET } from './config.ts';
 import { q } from './db.ts';
-import { removeFundEntry, updateFundEntry } from './fund.ts';
+import { addFundEntry, removeFundEntry, updateFundEntry } from './fund.ts';
 
 export type State = { error?: string; ok?: string; key?: string };
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
@@ -178,4 +178,13 @@ export async function editFundEntry(f: FormData) {
   const ok = await updateFundEntry(u.id, Number(s(f, 'id')), s(f, 'line'));
   refresh();
   redirect(ok ? '/app/fund' : `/app/fund?bad=${Number(s(f, 'id'))}`);
+}
+export async function addFund(_: State, f: FormData): Promise<State> {
+  const u = await requireUser();
+  const cents = money(s(f, 'amount').replace(/^(RM|MYR)\s*/i, ''));
+  if (!cents) return { error: 'Enter an amount, for example 40 or 12.50.' };
+  const r = await addFundEntry(u.id, { date: s(f, 'date'), cents: s(f, 'kind') === 'in' ? cents : -cents, label: s(f, 'label') });
+  if (r === 'invalid') return { error: 'Pick a date and enter an amount.' };
+  refresh();
+  return r === 'added' ? { ok: 'Added.' } : { error: 'That entry is already recorded.' };
 }

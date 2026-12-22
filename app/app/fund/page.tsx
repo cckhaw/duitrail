@@ -1,7 +1,8 @@
 import { requireUser } from '@/lib/auth';
 import { deleteFundEntry, editFundEntry } from '@/lib/actions';
 import { fundLedger, fundLine } from '@/lib/fund';
-import { rm } from '@/lib/periods';
+import { rm, today } from '@/lib/periods';
+import FundAddForm from '@/components/FundAddForm';
 
 export const metadata = { title: 'Household fund' };
 
@@ -57,5 +58,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ b
         })}
       </section>
     </>)}
+    <section className="panel" style={{ marginTop: 18 }}>
+      <h2>Add an entry</h2>
+      <p className="muted">It starts from the balance of the entry before its date. If a shared message later has the same step, it is counted as already recorded.</p>
+      <FundAddForm today={today()} />
+    </section>
   </>);
 }
