@@ -256,3 +256,17 @@ test('learned patterns can be corrected or removed', async () => {
   await removePattern(me, p.id);
   assert.equal((await q('select 1 from patterns where id=$1', [p.id])).length, 0);
 });
+
+test('"always for this merchant" can be switched off again', async () => {
+  const { addManual, updateTransaction } = await import('../lib/core.ts');
+  const { q } = await import('../lib/db.ts');
+  const me = (await createUser('Rem', 'rem@example.com', 'password-rem1'))!;
+  const [cat] = await q<{ id: number }>('select id from categories where user_id=$1 limit 1', [me]);
+  await addManual(me, { amountCents: 500, merchant: 'Yu Geng Fang', source: 'tng' });
+  const [t] = await q<{ id: number }>('select id from transactions where user_id=$1', [me]);
+  const rule = () => q('select 1 from rules where user_id=$1 and keyword=$2', [me, 'yu geng fang']);
+  await updateTransaction(me, t.id, { categoryId: cat.id, kind: 'spend', remember: true });
+  assert.equal((await rule()).length, 1);
+  await updateTransaction(me, t.id, { categoryId: cat.id, kind: 'spend', remember: false, had: true });
+  assert.equal((await rule()).length, 0);
+});

@@ -91,6 +91,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
 
   const f = parseFilters(sp);
   const categories = await q<{ id: number; name: string }>('select id, name from categories where user_id=$1 order by name', [user.id]);
+  const ruled = new Set((await q<{ keyword: string; category_id: number }>('select keyword, category_id from rules where user_id=$1', [user.id])).map((r) => `${r.keyword}|${r.category_id}`));
   const cat = new Map(categories.map((c) => [c.id, c.name]));
   const sources = await q<{ source: string }>('select distinct source from transactions where user_id=$1 order by source', [user.id]);
   const { rows, total, cents, page, pages } = await listTransactions(user.id, f);
@@ -131,9 +132,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
           <div className="edit">
             <form action={editTransaction} id={`e${t.id}`} className="fields">
               <input type="hidden" name="id" value={t.id} />
+              {ruled.has(`${t.merchant.toLowerCase()}|${t.category_id}`) && <input type="hidden" name="had" value="1" />}
               <label>Category<select name="category" defaultValue={t.category_id ?? ''}><option value="">Not yet sorted</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
               <label>Type<select name="kind" defaultValue={t.kind}>{Object.entries(KIND_NAME).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-              <label className="switch wide"><span>Always for this merchant<small>Sort future {t.merchant} the same way</small></span><input type="checkbox" name="remember" /></label>
+              <label className="switch wide"><span>Always for this merchant<small>Sort future {t.merchant} the same way</small></span><input type="checkbox" name="remember" defaultChecked={ruled.has(`${t.merchant.toLowerCase()}|${t.category_id}`)} /></label>
             </form>
             <form action={deleteTransaction} id={`d${t.id}`}><input type="hidden" name="id" value={t.id} /></form>
             <div className="acts"><button className="btn" form={`e${t.id}`}>Save</button><button className="btn quiet danger del" form={`d${t.id}`}>Delete</button></div>
