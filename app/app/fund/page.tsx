@@ -32,27 +32,29 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ b
       </section>}
       <section className="panel" style={{ marginTop: 18 }}>
         <h2>Entries</h2>
-        <p className="muted">Edit an entry to correct its date, amounts, labels or balance. Your corrections and removals stay as they are when a later message repeats that line.</p>
-        <table className="txns"><thead><tr><th>Date</th><th>What</th><th className="num">Change</th><th className="num">Balance</th><th /></tr></thead>
-          <tbody>{[...rows].reverse().map((r) => {
-            const change = r.items.reduce((a, i) => a + i.c, 0);
-            return (<tr key={r.id}>
-              <td>{day(r.date)}</td>
-              <td>{r.items.map((i) => i.l || '(no label)').join(', ')}{r.edited && <span className="muted"> · edited</span>}{r.problems.length > 0 && <span className="error"> · check</span>}</td>
-              <td className="num">{change < 0 ? '−' : '+'}{rm(Math.abs(change))}</td>
-              <td className="num">{rm(r.balanceCents)}{r.sumsCents !== r.balanceCents && <><br /><span className="muted">sums: {rm(r.sumsCents)}</span></>}</td>
-              <td>
-                <details open={bad === r.id}><summary>Edit</summary>
-                  <form action={editFundEntry} className="stack" style={{ marginTop: 8 }}>
-                    <input type="hidden" name="id" value={r.id} />
-                    <label>Correct the line<textarea name="line" rows={3} required defaultValue={fundLine(r)} /></label>
-                    <div><button className="btn">Save</button></div>
-                  </form>
-                  <form action={deleteFundEntry} style={{ marginTop: 8 }}><input type="hidden" name="id" value={r.id} /><button className="btn quiet danger">Remove entry</button></form>
-                </details>
-              </td>
-            </tr>);
-          })}</tbody></table>
+        <p className="muted">Tap an entry to correct its date, amounts, labels or balance. Your corrections and removals stay as they are when a later message repeats that line.</p>
+        {[...rows].reverse().map((r) => {
+          const change = r.items.reduce((a, i) => a + i.c, 0);
+          return (
+            <details className="item" key={`${r.id}-${r.line}`} open={bad === r.id}>
+              <summary>
+                <strong>{r.items.map((i) => i.l || '(no label)').join(', ')}</strong>
+                <span className={`amt${change > 0 ? ' pos' : ''}`}>{change < 0 ? '−' : '+'}{rm(Math.abs(change))}</span>
+                <span className="sub">{day(r.date)} · balance {rm(r.balanceCents)}
+                  {r.sumsCents !== r.balanceCents && <span>(sums: {rm(r.sumsCents)})</span>}
+                  {r.edited && <span className="chip">Edited</span>}
+                  {r.problems.length > 0 && <span className="error">Check</span>}</span>
+              </summary>
+              <div className="edit">
+                <form action={editFundEntry} id={`e${r.id}`}>
+                  <input type="hidden" name="id" value={r.id} />
+                  <label>Correct the line<textarea name="line" rows={3} required defaultValue={fundLine(r)} /></label>
+                </form>
+                <form action={deleteFundEntry} id={`d${r.id}`}><input type="hidden" name="id" value={r.id} /></form>
+                <div className="acts"><button className="btn" form={`e${r.id}`}>Save</button><button className="btn quiet danger del" form={`d${r.id}`}>Remove entry</button></div>
+              </div>
+            </details>);
+        })}
       </section>
     </>)}
   </>);
