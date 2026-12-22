@@ -46,6 +46,8 @@ create table if not exists fund_entries (
   id serial primary key, user_id int not null references users on delete cascade, entry_date date not null,
   prior_cents int, items jsonb not null, balance_cents int not null, line text not null, key text not null,
   created_at timestamptz not null default now(), unique (user_id, key));
+alter table fund_entries add column if not exists edited boolean not null default false;
+alter table fund_entries add column if not exists removed_at timestamptz;
 `;
 
 async function connect(): Promise<DB> {

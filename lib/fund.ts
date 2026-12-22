@@ -55,13 +55,22 @@ const keyOf = (l: Pick<FundLine, 'priorCents' | 'items' | 'balanceCents'>) =>
 
 export type LedgerRow = {
   id: number; date: string; priorCents: number | null; items: FundItem[]; balanceCents: number; line: string;
-  sumsCents: number; problems: string[];
+  sumsCents: number; problems: string[]; edited: boolean;
 };
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const num = (c: number) => (c % 100 ? (c / 100).toFixed(2) : String(c / 100));
+/** The entry written back as a line in her format, for editing. */
+export function fundLine(r: Pick<FundLine, 'date' | 'priorCents' | 'items' | 'balanceCents'>) {
+  const [y, m, d] = r.date.split('-').map(Number);
+  const items = r.items.map((i) => `${i.c < 0 ? '-' : '+'} RM${num(Math.abs(i.c))}${i.l ? ' ' + i.l : ''}`).join(' ');
+  return `Balance as at ${d} ${MON[m - 1]} ${y}${r.priorCents === null ? '' : ` = RM${num(r.priorCents)}`} ${items} = RM${num(r.balanceCents)}`;
+}
 
 /** All entries in date order, each checked against its own sum and against the line before it. */
 export async function fundLedger(userId: number) {
-  const rows = await q<{ id: number; date: string; prior_cents: number | null; items: FundItem[]; balance_cents: number; line: string }>(
-    "select id, to_char(entry_date,'YYYY-MM-DD') date, prior_cents, items, balance_cents, line from fund_entries where user_id=$1 order by entry_date, id", [userId]);
+  const rows = await q<{ id: number; date: string; prior_cents: number | null; items: FundItem[]; balance_cents: number; line: string; edited: boolean }>(
+    "select id, to_char(entry_date,'YYYY-MM-DD') date, prior_cents, items, balance_cents, line, edited from fund_entries where user_id=$1 and removed_at is null order by entry_date, id", [userId]);
   let last: number | null = null; // her balance on the line before
   let sums: number | null = null; // the balance worked out from the first figure onwards
   const out: LedgerRow[] = rows.map((r) => {
@@ -77,7 +86,7 @@ export async function fundLedger(userId: number) {
     const sumsCents: number = (sums ?? start ?? r.balance_cents - change) + change;
     sums = sumsCents;
     last = r.balance_cents;
-    return { id: r.id, date: r.date, priorCents: r.prior_cents, items, balanceCents: r.balance_cents, line: r.line, sumsCents, problems };
+    return { id: r.id, date: r.date, priorCents: r.prior_cents, items, balanceCents: r.balance_cents, line: r.line, sumsCents, problems, edited: r.edited };
   });
   return { rows: out, balanceCents: last, sumsCents: sums };
 }
@@ -89,13 +98,15 @@ export async function ingestFund(userId: number, text: string, now = new Date())
   if (!lines.length) return { status: 'unrecognised' as const, message: `Household fund: no "Balance as at" line could be read. ${unread}`.trim() };
   const added: string[] = [];
   for (const l of lines) {
-    // A repeat updates the date, wording and balance, since a later message may correct them.
+    // A repeat updates the date, wording and balance, since a later message may correct them,
+    // unless you edited or removed the entry yourself: then your change stands.
     const [r] = await q<{ fresh: boolean }>(
       `insert into fund_entries (user_id, entry_date, prior_cents, items, balance_cents, line, key) values ($1,$2,$3,$4,$5,$6,$7)
        on conflict (user_id, key) do update set entry_date=excluded.entry_date, items=excluded.items, balance_cents=excluded.balance_cents, line=excluded.line
+       where not fund_entries.edited and fund_entries.removed_at is null
        returning (xmax = 0) fresh`,
       [userId, l.date, l.priorCents, JSON.stringify(l.items), l.balanceCents, l.line, keyOf(l)]);
-    if (r.fresh) added.push(keyOf(l));
+    if (r?.fresh) added.push(keyOf(l));
   }
   const { rows, balanceCents, sumsCents } = await fundLedger(userId);
   const flagged = rows.filter((r) => r.problems.length && added.includes(keyOf(r)));
@@ -107,6 +118,18 @@ export async function ingestFund(userId: number, text: string, now = new Date())
   return { status: added.length ? ('saved' as const) : ('duplicate' as const), message: parts.filter(Boolean).join(' ') };
 }
 
+/** Your correction, typed as one "Balance as at" line. It keeps the entry's key, so a later share of the original line leaves it alone. */
+export async function updateFundEntry(userId: number, id: number, text: string, now = new Date()) {
+  const lines = parseFund(text, now);
+  if (lines.length !== 1) return false;
+  const l = lines[0];
+  return (await q(
+    `update fund_entries set entry_date=$1, prior_cents=$2, items=$3, balance_cents=$4, line=$5, edited=true
+     where id=$6 and user_id=$7 and removed_at is null returning id`,
+    [l.date, l.priorCents, JSON.stringify(l.items), l.balanceCents, l.line, id, userId])).length > 0;
+}
+
+/** Hidden rather than deleted, so sharing a message that still has the line does not bring it back. */
 export async function removeFundEntry(userId: number, id: number) {
-  await q('delete from fund_entries where id=$1 and user_id=$2', [id, userId]);
+  await q('update fund_entries set removed_at=now() where id=$1 and user_id=$2', [id, userId]);
 }

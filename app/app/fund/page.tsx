@@ -1,18 +1,20 @@
 import { requireUser } from '@/lib/auth';
-import { deleteFundEntry } from '@/lib/actions';
-import { fundLedger } from '@/lib/fund';
+import { deleteFundEntry, editFundEntry } from '@/lib/actions';
+import { fundLedger, fundLine } from '@/lib/fund';
 import { rm } from '@/lib/periods';
 
 export const metadata = { title: 'Household fund' };
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-MY', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ bad?: string }> }) {
   const user = await requireUser();
+  const bad = Number((await searchParams).bad);
   const { rows, balanceCents, sumsCents } = await fundLedger(user.id);
   const flagged = rows.filter((r) => r.problems.length);
   return (<>
     <h1>Household fund</h1>
+    {bad > 0 && <p className="alert" role="alert">That correction could not be read, so nothing changed. Write it as one line, for example: Balance as at 22 Dec 2026 = RM1522 - RM40 breakfast = RM1482</p>}
     {!rows.length ? (
       <section className="panel"><p className="muted">Nothing yet. Share a &quot;Balance as at&quot; message to your Duitrail shortcut, or paste one under Connect phone &gt; Try a message.
         Repeated lines are only counted once, so you can share the whole message every time.</p></section>
@@ -30,15 +32,25 @@ export default async function Page() {
       </section>}
       <section className="panel" style={{ marginTop: 18 }}>
         <h2>Entries</h2>
+        <p className="muted">Edit an entry to correct its date, amounts, labels or balance. Your corrections and removals stay as they are when a later message repeats that line.</p>
         <table className="txns"><thead><tr><th>Date</th><th>What</th><th className="num">Change</th><th className="num">Balance</th><th /></tr></thead>
           <tbody>{[...rows].reverse().map((r) => {
             const change = r.items.reduce((a, i) => a + i.c, 0);
             return (<tr key={r.id}>
               <td>{day(r.date)}</td>
-              <td>{r.items.map((i) => i.l || '(no label)').join(', ')}{r.problems.length > 0 && <span className="error"> · check</span>}</td>
+              <td>{r.items.map((i) => i.l || '(no label)').join(', ')}{r.edited && <span className="muted"> · edited</span>}{r.problems.length > 0 && <span className="error"> · check</span>}</td>
               <td className="num">{change < 0 ? '−' : '+'}{rm(Math.abs(change))}</td>
               <td className="num">{rm(r.balanceCents)}{r.sumsCents !== r.balanceCents && <><br /><span className="muted">sums: {rm(r.sumsCents)}</span></>}</td>
-              <td><form action={deleteFundEntry}><input type="hidden" name="id" value={r.id} /><button className="btn quiet danger" title={r.line}>Remove</button></form></td>
+              <td>
+                <details open={bad === r.id}><summary>Edit</summary>
+                  <form action={editFundEntry} className="stack" style={{ marginTop: 8 }}>
+                    <input type="hidden" name="id" value={r.id} />
+                    <label>Correct the line<textarea name="line" rows={3} required defaultValue={fundLine(r)} /></label>
+                    <div><button className="btn">Save</button></div>
+                  </form>
+                  <form action={deleteFundEntry} style={{ marginTop: 8 }}><input type="hidden" name="id" value={r.id} /><button className="btn quiet danger">Remove entry</button></form>
+                </details>
+              </td>
             </tr>);
           })}</tbody></table>
       </section>
