@@ -1,0 +1,106 @@
+// A shared fund kept by someone else, who reports each change as a running line of text:
+// "Balance as at 2 Dec 2026 = RM1582 - RM680 tuition = RM902".
+// Kept apart from transactions, so money topped up into the fund is not counted as spending twice.
+import { q } from './db.ts';
+import { toCents } from './parsers.ts';
+import { rm } from './periods.ts';
+
+export type FundItem = { c: number; l: string }; // signed cents, label
+export type FundLine = { date: string; priorCents: number | null; items: FundItem[]; balanceCents: number; line: string };
+
+export const isFundText = (s: string) => /\bbalance\s+as\s+at\b/i.test(s);
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const NUM = String.raw`RM\s?([\d,]+(?:\.\d{1,2})?)`;
+const p2 = (n: number) => String(n).padStart(2, '0');
+
+/** Every "Balance as at" line in a message, in order. Lines that cannot be read are skipped. */
+export function parseFund(text: string, now = new Date()): FundLine[] {
+  const out: FundLine[] = [];
+  const today = new Date(now.getTime() + 8 * 3600e3); // Malaysia time
+  let prev: { y: number; m: number } | null = null;
+  for (const chunk of text.split(/balance\s+as\s+at\s*/i).slice(1)) {
+    const s = chunk.replace(/\s+/g, ' ').trim();
+    const d = s.match(/^(\d{1,2})\s*([A-Za-z]{3})[a-z]*\.?(?:\s+(\d{4}))?/);
+    const m = d ? MONTHS.indexOf(d[2].toLowerCase()) : -1;
+    if (!d || m < 0) continue;
+    // No year: carry on from the line before (rolling into the next year after December), else this year.
+    let y: number = d[3] ? Number(d[3]) : prev ? prev.y + (m < prev.m - 6 ? 1 : 0) : today.getUTCFullYear();
+    if (!d[3] && !prev && m > today.getUTCMonth() + 1) y--; // a month well ahead of today is last year
+    const rest = s.slice(d[0].length);
+    const eq = rest.lastIndexOf('=');
+    const bal = eq < 0 ? null : rest.slice(eq + 1).match(new RegExp(`^\\s*${NUM}`, 'i'));
+    if (!bal) continue;
+    let body = rest.slice(0, eq).replace(/^\s*=\s*/, '');
+    const prior = body.match(new RegExp(`^${NUM}`, 'i'));
+    if (prior) body = body.slice(prior[0].length);
+    // A minus or plus only starts an item when RM follows, so a hyphen inside a label stays in the label.
+    const items = [...body.matchAll(new RegExp(String.raw`([+-])\s*${NUM}\s*(.*?)(?=\s*[+-]\s*RM|$)`, 'gi'))]
+      .map((x) => ({ c: (x[1] === '-' ? -1 : 1) * toCents(x[2]), l: x[3].trim().slice(0, 80) }));
+    if (!items.length || items.some((i) => !Number.isFinite(i.c))) continue;
+    const date = `${y}-${p2(m + 1)}-${p2(Number(d[1]))}`;
+    if (Number.isNaN(new Date(date).getTime())) continue;
+    prev = { y, m };
+    out.push({ date, priorCents: prior ? toCents(prior[1]) : null, items, balanceCents: toCents(bal[1]), line: `Balance as at ${s}`.slice(0, 300) });
+  }
+  return out;
+}
+
+/** The same step reported again, even with a corrected date, label or balance, is the same entry.
+ *  With no starting figure the balance is all that tells two "+ RM800 rental" lines apart. */
+const keyOf = (l: Pick<FundLine, 'priorCents' | 'items' | 'balanceCents'>) =>
+  [l.priorCents ?? '', ...l.items.map((i) => i.c), l.priorCents === null ? l.balanceCents : ''].join('|');
+
+export type LedgerRow = {
+  id: number; date: string; priorCents: number | null; items: FundItem[]; balanceCents: number; line: string;
+  sumsCents: number; problems: string[];
+};
+
+/** All entries in date order, each checked against its own sum and against the line before it. */
+export async function fundLedger(userId: number) {
+  const rows = await q<{ id: number; date: string; prior_cents: number | null; items: FundItem[]; balance_cents: number; line: string }>(
+    "select id, to_char(entry_date,'YYYY-MM-DD') date, prior_cents, items, balance_cents, line from fund_entries where user_id=$1 order by entry_date, id", [userId]);
+  let last: number | null = null; // her balance on the line before
+  let sums: number | null = null; // the balance worked out from the first figure onwards
+  const out: LedgerRow[] = rows.map((r) => {
+    const items: FundItem[] = typeof r.items === 'string' ? JSON.parse(r.items) : r.items;
+    const change = items.reduce((a: number, i: FundItem) => a + i.c, 0);
+    const start = r.prior_cents ?? last;
+    const problems: string[] = [];
+    if (start !== null && start + change !== r.balance_cents)
+      problems.push(`${rm(start)} ${items.map((i: FundItem) => `${i.c < 0 ? '−' : '+'} ${rm(Math.abs(i.c))}`).join(' ')} is ${rm(start + change)}, not ${rm(r.balance_cents)}.`);
+    if (r.prior_cents !== null && last !== null && r.prior_cents !== last)
+      problems.push(`Starts from ${rm(r.prior_cents)}, but the line before ended at ${rm(last)}.`);
+    if (items.some((i: FundItem) => !i.l)) problems.push('One amount has no label.');
+    const sumsCents: number = (sums ?? start ?? r.balance_cents - change) + change;
+    sums = sumsCents;
+    last = r.balance_cents;
+    return { id: r.id, date: r.date, priorCents: r.prior_cents, items, balanceCents: r.balance_cents, line: r.line, sumsCents, problems };
+  });
+  return { rows: out, balanceCents: last, sumsCents: sums };
+}
+
+export async function ingestFund(userId: number, text: string, now = new Date()) {
+  const lines = parseFund(text, now);
+  if (!lines.length) return { status: 'unrecognised' as const, message: 'No "Balance as at" line could be read.' };
+  const added: string[] = [];
+  for (const l of lines) {
+    // A repeat updates the date, wording and balance, since a later message may correct them.
+    const [r] = await q<{ fresh: boolean }>(
+      `insert into fund_entries (user_id, entry_date, prior_cents, items, balance_cents, line, key) values ($1,$2,$3,$4,$5,$6,$7)
+       on conflict (user_id, key) do update set entry_date=excluded.entry_date, items=excluded.items, balance_cents=excluded.balance_cents, line=excluded.line
+       returning (xmax = 0) fresh`,
+      [userId, l.date, l.priorCents, JSON.stringify(l.items), l.balanceCents, l.line, keyOf(l)]);
+    if (r.fresh) added.push(keyOf(l));
+  }
+  const { rows, balanceCents, sumsCents } = await fundLedger(userId);
+  const flagged = rows.filter((r) => r.problems.length && added.includes(keyOf(r)));
+  const parts = [added.length ? `Household fund: ${added.length} new ${added.length === 1 ? 'entry' : 'entries'}.` : 'Household fund: nothing new.',
+    `Balance ${rm(balanceCents ?? 0)}${sumsCents !== balanceCents ? `, but the sums give ${rm(sumsCents ?? 0)}` : ''}.`,
+    ...flagged.map((r) => `Check ${r.date}: ${r.problems[0]}`)];
+  return { status: added.length ? ('saved' as const) : ('duplicate' as const), message: parts.join(' ') };
+}
+
+export async function removeFundEntry(userId: number, id: number) {
+  await q('delete from fund_entries where id=$1 and user_id=$2', [id, userId]);
+}

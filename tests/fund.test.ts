@@ -1,0 +1,69 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+process.env.PGLITE_DIR = 'memory://';
+delete process.env.DATABASE_URL;
+const { parseFund, fundLedger } = await import('../lib/fund.ts');
+const { createUser, ingest } = await import('../lib/core.ts');
+
+// Made-up figures in the same shapes as real household fund messages, older lines repeated each time.
+const m1 = `Balance as at 31 Oct 2026= RM1000 - RM100 tuition = RM900
+
+Balance as at 1 Nov 2026 = RM900 - RM300 = RM600
+
+Balance as at 1 Nov = RM600 - RM20 petrol ativa - RM10 breakfast = RM570
+
+Balance as at 6 Nov 2026 + RM500 rental = RM1070
+
+Balance as at 13 Nov 2026 = RM1070 - RM70 water leakage =
+RM1000`;
+const m2 = `Balance as at 13 Nov 2026 = RM1070 - RM70 water leakage = RM1000
+
+Balance as at 5 Dec 2026 = RM1000 - RM40 petrol - RM60 add maths and acc tuition = RM900`;
+const m3 = `Balance as at 13 Nov 2026 = RM1070 - RM70 water leakage = RM1000
+
+Balance as at 6 Dec 2026 = RM1000 - RM40 petrol - RM60 add maths and acc tuition = RM900
+
+Balance as at 22 Dec 2026 = RM900 - RM50 breakkie = RM550`;
+
+test('fund: reads every line shape', () => {
+  const l = parseFund(m1, new Date('2026-12-22T01:00:00Z'));
+  assert.equal(l.length, 5);
+  assert.deepEqual(l[0], { date: '2026-10-31', priorCents: 100000, items: [{ c: -10000, l: 'tuition' }], balanceCents: 90000, line: l[0].line });
+  assert.deepEqual(l[1].items, [{ c: -30000, l: '' }]);
+  assert.equal(l[2].date, '2026-11-01'); // no year: taken from the line before
+  assert.deepEqual(l[2].items.map((i) => i.l), ['petrol ativa', 'breakfast']);
+  assert.deepEqual([l[3].priorCents, l[3].items, l[3].balanceCents], [null, [{ c: 50000, l: 'rental' }], 107000]);
+  assert.equal(l[4].balanceCents, 100000); // balance wrapped onto the next line
+});
+
+test('fund: missing years across new year and from today', () => {
+  const l = parseFund('Balance as at 30 Dec 2026 = RM10 - RM1 a = RM9\nBalance as at 2 Jan = RM9 - RM1 b-c = RM8');
+  assert.deepEqual(l.map((x) => x.date), ['2026-12-30', '2027-01-02']);
+  assert.equal(l[1].items[0].l, 'b-c');
+  assert.equal(parseFund('Balance as at 15 Dec = RM9 - RM1 a = RM8', new Date('2027-01-05T00:00:00Z'))[0].date, '2026-12-15');
+});
+
+test('fund: repeats count once, corrected dates move, wrong sums are flagged', async () => {
+  const u = (await createUser('Fund', 'fund@example.com', 'a long password'))!;
+  const now = new Date('2026-12-22T01:00:00Z');
+  assert.match((await ingest(u, { body: m1 }, now)).message, /5 new entries/);
+  assert.match((await ingest(u, { body: m2 }, now)).message, /1 new entry/);
+  const r = await ingest(u, { body: m3 }, now);
+  assert.equal(r.status, 'saved');
+  assert.match(r.message, /1 new entry\. Balance RM550\.00, but the sums give RM850\.00\. Check 2026-12-22: RM900\.00 − RM50\.00 is RM850\.00, not RM550\.00\./);
+  assert.equal((await ingest(u, { body: m3 }, now)).status, 'duplicate');
+
+  const { rows, balanceCents, sumsCents } = await fundLedger(u);
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows.map((x) => x.date).slice(-2), ['2026-12-06', '2026-12-22']);
+  assert.deepEqual([balanceCents, sumsCents], [55000, 85000]);
+  assert.deepEqual(rows[1].problems, ['One amount has no label.']);
+  assert.deepEqual(rows.filter((x) => x.problems.length).map((x) => x.date), ['2026-11-01', '2026-12-22']);
+
+  // She fixes the wrong balance: the entry is corrected, not added again.
+  await ingest(u, { body: m3.replace('= RM550', '= RM850') }, now);
+  const after = await fundLedger(u);
+  assert.deepEqual([after.rows.length, after.balanceCents, after.sumsCents], [7, 85000, 85000]);
+  // A second rental line with no starting figure is a new entry.
+  assert.match((await ingest(u, { body: 'Balance as at 1 Jan 2027 + RM500 rental = RM1350' }, now)).message, /1 new entry/);
+});

@@ -21,3 +21,14 @@ Do not use a filter as broad as `UOB`, which could forward one-time codes.
 ## Check
 Make one small payment, then look at Overview. If nothing shows, check "Last used" beside your key:
 never used means the automation did not run or the URL or header is wrong; used means look in Inbox.
+
+## C. Household fund updates (shared from WhatsApp)
+iOS cannot run an automation when a WhatsApp message arrives, so this one is a share-sheet shortcut you tap.
+Any text with "Balance as at" lines goes to the Household fund page instead of Transactions.
+Share the whole message every time: lines already recorded are only counted once, and a corrected date or balance updates the old entry.
+
+1. Shortcuts > **+** > name it **Log household fund**. Open its settings (i), turn on **Show in Share Sheet**, set input to **Text**, and set "If there's no input" to **Get Clipboard**.
+2. **Get Contents of URL**: `https://YOUR-DOMAIN/api/v1/ingest`, Method POST, Header `Authorization` = `Bearer YOUR-KEY`, Request Body **File** = Shortcut Input.
+3. **Get Dictionary Value** `message` from Contents of URL, then **Show Notification** with Dictionary Value. It tells you how many lines were new, the balance, and any sum that does not add up.
+
+To use it: in WhatsApp, long-press the message > **Copy**, then run the shortcut (or long-press > **Forward** > the Share button > Log household fund).
