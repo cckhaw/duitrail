@@ -210,7 +210,7 @@ export async function removePattern(userId: number, id: number) {
   await q('delete from patterns where id=$1 and user_id=$2', [id, userId]);
 }
 
-export async function updateTransaction(userId: number, id: number, x: { categoryId: number | null; kind: Kind; remember: boolean }) {
+export async function updateTransaction(userId: number, id: number, x: { categoryId: number | null; kind: Kind; remember: boolean; had?: boolean }) {
   const db = await getDb();
   await db.tx(async (t) => {
     if (x.categoryId) {
@@ -219,6 +219,7 @@ export async function updateTransaction(userId: number, id: number, x: { categor
     }
     const [row] = await t<{ merchant: string }>(
       'update transactions set category_id=$1, kind=$2 where id=$3 and user_id=$4 returning merchant', [x.categoryId, x.kind, id, userId]);
+    if (row && x.had && !x.remember) await t('delete from rules where user_id=$1 and keyword=lower($2)', [userId, row.merchant]); // switched off
     if (!row || !x.remember || !x.categoryId) return;
     await t(
       'insert into rules (user_id, keyword, category_id) values ($1, lower($2), $3) on conflict (user_id, keyword) do update set category_id=excluded.category_id',

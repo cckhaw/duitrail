@@ -86,7 +86,7 @@ export async function addPoints(_: State, f: FormData): Promise<State> {
 }
 export async function editTransaction(f: FormData) {
   const u = await requireUser();
-  await updateTransaction(u.id, Number(s(f, 'id')), { categoryId: Number(s(f, 'category')) || null, kind: kindOf(s(f, 'kind')), remember: f.get('remember') === 'on' });
+  await updateTransaction(u.id, Number(s(f, 'id')), { categoryId: Number(s(f, 'category')) || null, kind: kindOf(s(f, 'kind')), remember: f.get('remember') === 'on', had: f.get('had') === '1' });
   refresh();
 }
 export async function deleteTransaction(f: FormData) {
