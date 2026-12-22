@@ -48,6 +48,14 @@ create table if not exists fund_entries (
   created_at timestamptz not null default now(), unique (user_id, key));
 alter table fund_entries add column if not exists edited boolean not null default false;
 alter table fund_entries add column if not exists removed_at timestamptz;
+-- Defence in depth for Neon's Data API: only the app's own role (the table owner) may read these tables.
+do $$ declare t text; begin
+  foreach t in array array['users','sessions','login_attempts','api_keys','categories','rules','messages','transactions','patterns','points','fund_entries'] loop
+    begin execute format('alter table %I enable row level security', t); exception when insufficient_privilege then null; end;
+    if exists (select 1 from pg_roles where rolname='anonymous') then execute format('revoke all on %I from anonymous', t); end if;
+    if exists (select 1 from pg_roles where rolname='authenticated') then execute format('revoke all on %I from authenticated', t); end if;
+  end loop;
+end $$;
 `;
 
 async function connect(): Promise<DB> {

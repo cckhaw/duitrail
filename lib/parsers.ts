@@ -77,7 +77,7 @@ const tng: Parser = {
       ({ type: 'txn', source: 'tng', method, kind, amountCents: toCents(amount), merchant: tidyMerchant(merchant), reference });
     let x: RegExpMatchArray | null;
 
-    // "KLCCPM-CONVEX KUALA LUMPUR: RM18.00 has been deducted from your TNG eWallet."
+    // "SAMPLE PARKING KUALA LUMPUR: RM18.00 has been deducted from your TNG eWallet."
     if ((x = body.match(new RegExp(String.raw`^(?:(.+?):\s*)?${AMOUNT} has been deducted`, 'i'))))
       return txn('spend', x[2], x[1] || title.replace(/^Payment To:\s*/i, '') || 'Unknown');
     // "You have paid RM0.90 for X." / "to X." / "at X"
