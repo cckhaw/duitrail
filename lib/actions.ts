@@ -7,7 +7,7 @@ import { addManual, addPointsManual,checkLogin, convertMessage, convertPoints, c
 import { toCents, type Kind } from './parsers.ts';
 import { TZ_OFFSET } from './config.ts';
 import { q } from './db.ts';
-import { removeFundEntry } from './fund.ts';
+import { removeFundEntry, updateFundEntry } from './fund.ts';
 
 export type State = { error?: string; ok?: string; key?: string };
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
@@ -172,4 +172,10 @@ export async function deleteFundEntry(f: FormData) {
   const u = await requireUser();
   await removeFundEntry(u.id, Number(s(f, 'id')));
   refresh();
+}
+export async function editFundEntry(f: FormData) {
+  const u = await requireUser();
+  const ok = await updateFundEntry(u.id, Number(s(f, 'id')), s(f, 'line'));
+  refresh();
+  redirect(ok ? '/app/fund' : `/app/fund?bad=${Number(s(f, 'id'))}`);
 }

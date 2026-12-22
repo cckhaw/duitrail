@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 process.env.PGLITE_DIR = 'memory://';
 delete process.env.DATABASE_URL;
-const { parseFund, fundLedger } = await import('../lib/fund.ts');
+const { parseFund, fundLedger, fundLine, updateFundEntry, removeFundEntry } = await import('../lib/fund.ts');
 const { createUser, ingest } = await import('../lib/core.ts');
 
 // Made-up figures in the same shapes as real household fund messages, older lines repeated each time.
@@ -77,4 +77,21 @@ test('fund: other dash characters count as minus, and unreadable lines are repor
   const r = await ingest(u, { body: 'Balance as at 3 Dec 2026 = RM50 minus 10 = RM40' });
   assert.equal(r.status, 'unrecognised');
   assert.match(r.message, /no "Balance as at" line could be read\. 1 could not be read/);
+});
+
+test('fund: your edits and removals stand when the line is shared again', async () => {
+  const u = (await createUser('Fund3', 'fund3@example.com', 'a long password'))!;
+  const msg = 'Balance as at 7 Dec 2026 = RM822 + RM700 rental = RM1522\n\nBalance as at 22 Dec 2026 = RM1522 - RM40 breakkie = RM1122';
+  await ingest(u, { body: msg });
+  let { rows } = await fundLedger(u);
+  assert.equal(fundLine(rows[1]), 'Balance as at 22 Dec 2026 = RM1522 - RM40 breakkie = RM1122');
+  assert.equal(fundLine({ date: '2026-11-06', priorCents: null, items: [{ c: 80050, l: '' }], balanceCents: 188050 }), 'Balance as at 6 Nov 2026 + RM800.50 = RM1880.50');
+
+  assert.equal(await updateFundEntry(u, rows[1].id, 'not a fund line'), false);
+  assert.equal(await updateFundEntry(u, rows[1].id, 'Balance as at 21 Dec 2026 = RM1522 - RM40 breakfast = RM1482'), true);
+  await removeFundEntry(u, rows[0].id);
+  const r = await ingest(u, { body: msg });
+  assert.match(r.message, /read 2 lines, 0 new, 2 already recorded/);
+  ({ rows } = await fundLedger(u));
+  assert.deepEqual(rows.map((x) => [x.date, x.items[0].l, x.balanceCents, x.edited, x.problems]), [['2026-12-21', 'breakfast', 148200, true, []]]);
 });

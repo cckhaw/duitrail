@@ -32,3 +32,5 @@ Share the whole message every time: lines already recorded are only counted once
 3. **Get Dictionary Value** `message` from Contents of URL, then **Show Notification** with Dictionary Value. It tells you how many lines were new, the balance, and any sum that does not add up.
 
 To use it: in WhatsApp, long-press the message > **Copy**, then run the shortcut (or long-press > **Forward** > the Share button > Log household fund).
+
+To correct an entry, open Household fund in the portal, tap **Edit** on the entry and fix the line. Your corrections and removals stay as they are when a later message repeats that line.
