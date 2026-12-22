@@ -14,32 +14,34 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 const NUM = String.raw`RM\s?([\d,]+(?:\.\d{1,2})?)`;
 const p2 = (n: number) => String(n).padStart(2, '0');
 
-/** Every "Balance as at" line in a message, in order. Lines that cannot be read are skipped. */
-export function parseFund(text: string, now = new Date()): FundLine[] {
+/** Every "Balance as at" line in a message, in order. Lines that cannot be read go into `skipped`. */
+export function parseFund(text: string, now = new Date(), skipped: string[] = []): FundLine[] {
   const out: FundLine[] = [];
+  text = text.replace(/[\u2012-\u2015\u2212\uFE63\uFF0D]/g, '-').replace(/[\uFE62\uFF0B]/g, '+'); // dashes some keyboards type for minus
   const today = new Date(now.getTime() + 8 * 3600e3); // Malaysia time
   let prev: { y: number; m: number } | null = null;
   for (const chunk of text.split(/balance\s+as\s+at\s*/i).slice(1)) {
     const s = chunk.replace(/\s+/g, ' ').trim();
+    const skip = () => skipped.push(`Balance as at ${s}`.slice(0, 80));
     const d = s.match(/^(\d{1,2})\s*([A-Za-z]{3})[a-z]*\.?(?:\s+(\d{4}))?/);
     const m = d ? MONTHS.indexOf(d[2].toLowerCase()) : -1;
-    if (!d || m < 0) continue;
+    if (!d || m < 0) { skip(); continue; }
     // No year: carry on from the line before (rolling into the next year after December), else this year.
     let y: number = d[3] ? Number(d[3]) : prev ? prev.y + (m < prev.m - 6 ? 1 : 0) : today.getUTCFullYear();
     if (!d[3] && !prev && m > today.getUTCMonth() + 1) y--; // a month well ahead of today is last year
     const rest = s.slice(d[0].length);
     const eq = rest.lastIndexOf('=');
     const bal = eq < 0 ? null : rest.slice(eq + 1).match(new RegExp(`^\\s*${NUM}`, 'i'));
-    if (!bal) continue;
+    if (!bal) { skip(); continue; }
     let body = rest.slice(0, eq).replace(/^\s*=\s*/, '');
     const prior = body.match(new RegExp(`^${NUM}`, 'i'));
     if (prior) body = body.slice(prior[0].length);
     // A minus or plus only starts an item when RM follows, so a hyphen inside a label stays in the label.
     const items = [...body.matchAll(new RegExp(String.raw`([+-])\s*${NUM}\s*(.*?)(?=\s*[+-]\s*RM|$)`, 'gi'))]
       .map((x) => ({ c: (x[1] === '-' ? -1 : 1) * toCents(x[2]), l: x[3].trim().slice(0, 80) }));
-    if (!items.length || items.some((i) => !Number.isFinite(i.c))) continue;
+    if (!items.length || items.some((i) => !Number.isFinite(i.c))) { skip(); continue; }
     const date = `${y}-${p2(m + 1)}-${p2(Number(d[1]))}`;
-    if (Number.isNaN(new Date(date).getTime())) continue;
+    if (Number.isNaN(new Date(date).getTime())) { skip(); continue; }
     prev = { y, m };
     out.push({ date, priorCents: prior ? toCents(prior[1]) : null, items, balanceCents: toCents(bal[1]), line: `Balance as at ${s}`.slice(0, 300) });
   }
@@ -81,8 +83,10 @@ export async function fundLedger(userId: number) {
 }
 
 export async function ingestFund(userId: number, text: string, now = new Date()) {
-  const lines = parseFund(text, now);
-  if (!lines.length) return { status: 'unrecognised' as const, message: 'No "Balance as at" line could be read.' };
+  const skipped: string[] = [];
+  const lines = parseFund(text, now, skipped);
+  const unread = skipped.length ? `${skipped.length} could not be read, starting "${skipped[0]}".` : '';
+  if (!lines.length) return { status: 'unrecognised' as const, message: `Household fund: no "Balance as at" line could be read. ${unread}`.trim() };
   const added: string[] = [];
   for (const l of lines) {
     // A repeat updates the date, wording and balance, since a later message may correct them.
@@ -95,10 +99,12 @@ export async function ingestFund(userId: number, text: string, now = new Date())
   }
   const { rows, balanceCents, sumsCents } = await fundLedger(userId);
   const flagged = rows.filter((r) => r.problems.length && added.includes(keyOf(r)));
-  const parts = [added.length ? `Household fund: ${added.length} new ${added.length === 1 ? 'entry' : 'entries'}.` : 'Household fund: nothing new.',
+  console.log('fund ingest', { read: lines.length, added: added.length, unread: skipped.length }); // counts only, no amounts
+  const known = lines.length - added.length;
+  const parts = [`Household fund: read ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}, ${added.length} new${known ? `, ${known} already recorded` : ''}.`, unread,
     `Balance ${rm(balanceCents ?? 0)}${sumsCents !== balanceCents ? `, but the sums give ${rm(sumsCents ?? 0)}` : ''}.`,
     ...flagged.map((r) => `Check ${r.date}: ${r.problems[0]}`)];
-  return { status: added.length ? ('saved' as const) : ('duplicate' as const), message: parts.join(' ') };
+  return { status: added.length ? ('saved' as const) : ('duplicate' as const), message: parts.filter(Boolean).join(' ') };
 }
 
 export async function removeFundEntry(userId: number, id: number) {

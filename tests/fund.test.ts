@@ -46,11 +46,11 @@ test('fund: missing years across new year and from today', () => {
 test('fund: repeats count once, corrected dates move, wrong sums are flagged', async () => {
   const u = (await createUser('Fund', 'fund@example.com', 'a long password'))!;
   const now = new Date('2026-12-22T01:00:00Z');
-  assert.match((await ingest(u, { body: m1 }, now)).message, /5 new entries/);
-  assert.match((await ingest(u, { body: m2 }, now)).message, /1 new entry/);
+  assert.match((await ingest(u, { body: m1 }, now)).message, /read 5 lines, 5 new\./);
+  assert.match((await ingest(u, { body: m2 }, now)).message, /read 2 lines, 1 new, 1 already recorded\./);
   const r = await ingest(u, { body: m3 }, now);
   assert.equal(r.status, 'saved');
-  assert.match(r.message, /1 new entry\. Balance RM550\.00, but the sums give RM850\.00\. Check 2026-12-22: RM900\.00 − RM50\.00 is RM850\.00, not RM550\.00\./);
+  assert.match(r.message, /read 3 lines, 1 new, 2 already recorded\. Balance RM550\.00, but the sums give RM850\.00\. Check 2026-12-22: RM900\.00 − RM50\.00 is RM850\.00, not RM550\.00\./);
   assert.equal((await ingest(u, { body: m3 }, now)).status, 'duplicate');
 
   const { rows, balanceCents, sumsCents } = await fundLedger(u);
@@ -65,5 +65,16 @@ test('fund: repeats count once, corrected dates move, wrong sums are flagged', a
   const after = await fundLedger(u);
   assert.deepEqual([after.rows.length, after.balanceCents, after.sumsCents], [7, 85000, 85000]);
   // A second rental line with no starting figure is a new entry.
-  assert.match((await ingest(u, { body: 'Balance as at 1 Jan 2027 + RM500 rental = RM1350' }, now)).message, /1 new entry/);
+  assert.match((await ingest(u, { body: 'Balance as at 1 Jan 2027 + RM500 rental = RM1350' }, now)).message, /read 1 line, 1 new\./);
+});
+
+test('fund: other dash characters count as minus, and unreadable lines are reported', async () => {
+  const skipped: string[] = [];
+  const l = parseFund('Balance as at 2 Dec 2026 = RM100 \u2013 RM30 petrol \u2212 RM20 food = RM50\nBalance as at 3 Dec 2026 = RM50 minus 10 = RM40', new Date(), skipped);
+  assert.deepEqual(l[0].items, [{ c: -3000, l: 'petrol' }, { c: -2000, l: 'food' }]);
+  assert.deepEqual(skipped, ['Balance as at 3 Dec 2026 = RM50 minus 10 = RM40']);
+  const u = (await createUser('Fund2', 'fund2@example.com', 'a long password'))!;
+  const r = await ingest(u, { body: 'Balance as at 3 Dec 2026 = RM50 minus 10 = RM40' });
+  assert.equal(r.status, 'unrecognised');
+  assert.match(r.message, /no "Balance as at" line could be read\. 1 could not be read/);
 });
